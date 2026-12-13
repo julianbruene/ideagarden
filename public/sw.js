@@ -1,4 +1,5 @@
-const CACHE = 'idea-garden-v1'
+// Bump the version to throw away everything older browsers have cached
+const CACHE = 'idea-garden-v2'
 
 const STATIC = [
   '/',
@@ -41,8 +42,11 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       caches.match(e.request).then((cached) =>
         cached ?? fetch(e.request).then((res) => {
-          const clone = res.clone()
-          caches.open(CACHE).then((c) => c.put(e.request, clone))
+          // Only keep good responses — a cached 404/500 would break styling for good
+          if (res.ok) {
+            const clone = res.clone()
+            caches.open(CACHE).then((c) => c.put(e.request, clone))
+          }
           return res
         })
       )
