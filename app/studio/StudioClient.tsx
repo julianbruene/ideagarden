@@ -1,24 +1,19 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Newsreader, Courier_Prime } from 'next/font/google'
+import { Courier_Prime } from 'next/font/google'
 import NavBar from '@/components/NavBar'
 import Sidebar from '@/components/Sidebar'
 import type { Reel } from '@/lib/types'
 import { playKey, keySoundBus, keyAudioContext } from '@/lib/typewriter'
 import { REEL_W, REEL_H, drawReel, typingDelay, pickMimeType, headerLines } from '@/lib/reelCanvas'
 
-const serifFont = Newsreader({ weight: ['500', '700'], subsets: ['latin'], display: 'swap' })
 const monoFont = Courier_Prime({ weight: ['400', '700'], subsets: ['latin'], display: 'swap' })
 
 type Mode = 'play' | 'live'
 type Phase = 'idle' | 'countdown' | 'running'
 
 const TEAL = '#10454B'
-
-function todayLabel() {
-  return new Date().toLocaleDateString('de-DE', { day: 'numeric', month: 'long' })
-}
 
 function pad3(n: number) {
   return String(n).padStart(3, '0')
@@ -74,6 +69,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
   const [recording, setRecording] = useState(false)
   const [message, setMessage] = useState('')
   const [camError, setCamError] = useState('')
+  const [take, setTake] = useState<{ url: string; ext: string; reelId: string; number: number } | null>(null)
 
   const reel = reels.find((r) => r.id === selectedId) ?? null
   const busy = phase !== 'idle'
@@ -88,6 +84,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
   const typed = useRef('')
   const countdown = useRef<number | null>(null)
   const solidUntil = useRef(0)
+  const scroll = useRef({ rows: 0 })
   const timers = useRef<number[]>([])
   const recorder = useRef<MediaRecorder | null>(null)
   const micStream = useRef<MediaStream | null>(null)
@@ -140,7 +137,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
     const res = await fetch('/api/reels', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ date_label: todayLabel() }),
+      body: JSON.stringify({}),
     })
     if (!res.ok) { setMessage('Konnte kein neues Reel anlegen.'); return }
     const { reel: created } = (await res.json()) as { reel: Reel }
@@ -197,8 +194,8 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
           video: r.camera ? videoRef.current : null,
           header: headerLines(r),
           text: phaseRef.current === 'idle' ? r.content : typed.current,
-          family: r.font === 'mono' ? monoFont.style.fontFamily : serifFont.style.fontFamily,
-          mono: r.font === 'mono',
+          family: monoFont.style.fontFamily,
+          scroll: scroll.current,
           cursorSolid: now < solidUntil.current,
           countdown: countdown.current,
           now,
@@ -211,8 +208,6 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
     }
     // Make sure both fonts are ready before the first frames
     void Promise.all([
-      document.fonts.load(`500 44px ${serifFont.style.fontFamily}`),
-      document.fonts.load(`700 44px ${serifFont.style.fontFamily}`),
       document.fonts.load(`400 40px ${monoFont.style.fontFamily}`),
       document.fonts.load(`700 40px ${monoFont.style.fontFamily}`),
     ]).catch(() => {})
@@ -260,18 +255,13 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
     rec.onstop = () => {
       const blob = new Blob(chunks, { type: mime || 'video/webm' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `reel-${pad3(r.number)}.${ext}`
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 10_000)
       stream.getTracks().forEach((t) => { if (t.kind === 'video') t.stop() })
-      setMessage(ext === 'mp4'
-        ? `Gespeichert als reel-${pad3(r.number)}.mp4`
-        : `Gespeichert als reel-${pad3(r.number)}.webm. In CapCut oder Edits öffnen und als MP4 exportieren.`)
+      // Keep the take for review; nothing is downloaded until you export it
+      setTake((old) => {
+        if (old) URL.revokeObjectURL(old.url)
+        return { url: URL.createObjectURL(blob), ext, reelId: r.id, number: r.number }
+      })
+      setMessage('')
     }
     recorder.current = rec
     return true
@@ -294,11 +284,17 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
       setMessage('Schreib zuerst den Text, den die App abtippen soll.')
       return
     }
+    if (record && take) {
+      setSelectedId(take.reelId)
+      setMessage('Erst die letzte Aufnahme exportieren oder verwerfen.')
+      return
+    }
     setMessage('')
     flush()
     if (record && !(await prepareRecorder(r))) return
 
     typed.current = ''
+    scroll.current.rows = 0
     if (liveRef.current) liveRef.current.value = ''
     setRecording(record)
     setPhase('countdown')
@@ -306,7 +302,8 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
     later(() => {
       countdown.current = null
       setPhase('running')
-      if (record) recorder.current?.start(1000)
+      // Start once the countdown is gone from the canvas, so it never lands in the video
+      if (record) requestAnimationFrame(() => requestAnimationFrame(() => recorder.current?.start(1000)))
       if (mode === 'live') {
         liveRef.current?.focus()
         return
@@ -342,7 +339,6 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
     const rec = recorder.current
     if (rec && rec.state !== 'inactive') {
       rec.stop()
-      if (r) update({ status: 'recorded', recorded_at: new Date().toISOString() }, r.id)
     }
     recorder.current = null
     // A live take becomes the reel's text if there was none prepared
@@ -371,6 +367,36 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
     cleanupAudio()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  function exportTake() {
+    if (!take) return
+    const a = document.createElement('a')
+    a.href = take.url
+    a.download = `reel-${pad3(take.number)}.${take.ext}`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    update({ status: 'recorded', recorded_at: new Date().toISOString() }, take.reelId)
+    setMessage(take.ext === 'mp4'
+      ? `Exportiert als reel-${pad3(take.number)}.mp4`
+      : `Exportiert als reel-${pad3(take.number)}.webm. In CapCut oder Edits öffnen und als MP4 exportieren.`)
+  }
+
+  function discardTake() {
+    if (take) URL.revokeObjectURL(take.url)
+    setTake(null)
+    setMessage('')
+  }
+
+  // A take that hasn't been exported shouldn't vanish by accident
+  useEffect(() => {
+    if (!take) return
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault() }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [take])
+
+  const showTake = !!take && take.reelId === selectedId && !busy
 
   // ---- UI -----------------------------------------------------------------
 
@@ -421,7 +447,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
               >
                 <span className="block font-mono text-[13px] text-garden-ink">No. {pad3(r.number)}</span>
                 <span className="block text-[12px] text-garden-muted truncate max-w-[140px]">
-                  {r.title || (r.status === 'recorded' ? 'aufgenommen' : 'Entwurf')}
+                  {r.title.split('\n')[0] || r.content.slice(0, 40) || 'Entwurf'}
                 </span>
                 {r.status === 'recorded' && (
                   <span className="inline-block mt-1 font-mono micro-caps" style={{ color: TEAL }}>● aufgenommen</span>
@@ -434,37 +460,23 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
         {/* Editor */}
         {reel ? (
           <section className="space-y-6 min-w-0">
-            <div className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_90px] gap-3">
-              <label className="block">
-                <span className="font-mono micro-caps text-garden-muted-soft">Ort</span>
-                <input className={inputCls} disabled={busy} value={reel.place} onChange={(e) => update({ place: e.target.value })} placeholder="Köln" />
-              </label>
-              <label className="block">
-                <span className="font-mono micro-caps text-garden-muted-soft">Datum</span>
-                <input className={inputCls} disabled={busy} value={reel.date_label} onChange={(e) => update({ date_label: e.target.value })} />
-              </label>
-              <label className="block col-span-2 sm:col-span-1">
-                <span className="font-mono micro-caps text-garden-muted-soft">Nr.</span>
-                <input
-                  className={inputCls}
-                  disabled={busy}
-                  type="number"
-                  min={1}
-                  value={reel.number}
-                  onChange={(e) => update({ number: Math.max(1, parseInt(e.target.value) || 1) })}
-                />
-              </label>
-            </div>
             <label className="block">
-              <span className="font-mono micro-caps text-garden-muted-soft">Titel</span>
-              <input className={inputCls} disabled={busy} value={reel.title} onChange={(e) => update({ title: e.target.value })} placeholder="Fast ein Lächeln" />
+              <span className="font-mono micro-caps text-garden-muted-soft">Überschrift (optional, fett über dem Text)</span>
+              <textarea
+                className={`${inputCls} ${monoFont.className} text-[15px] min-h-[64px] resize-y`}
+                disabled={busy}
+                rows={2}
+                value={reel.title}
+                onChange={(e) => update({ title: e.target.value })}
+                placeholder={'Köln, Dezember\nNo. 1 – Fast ein Lächeln'}
+              />
             </label>
             <label className="block">
               <span className="font-mono micro-caps text-garden-muted-soft">
                 {mode === 'play' ? 'Text, den die App abtippt' : 'Vorlage (nur für dich, nicht im Video)'}
               </span>
               <textarea
-                className={`${inputCls} font-display text-[17px] leading-relaxed min-h-[220px] resize-y`}
+                className={`${inputCls} ${monoFont.className} text-[15px] leading-relaxed min-h-[220px] resize-y`}
                 disabled={busy && mode === 'play'}
                 value={reel.content}
                 onChange={(e) => update({ content: e.target.value })}
@@ -476,10 +488,6 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span className="text-[14px] text-garden-ink-soft">Modus</span>
                 <Seg value={mode} disabled={busy} onChange={changeMode} options={[['play', 'Abspielen'], ['live', 'Live tippen']]} />
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="text-[14px] text-garden-ink-soft">Schrift</span>
-                <Seg value={reel.font} disabled={busy} onChange={(v) => update({ font: v })} options={[['serif', 'Serif'], ['mono', 'Schreibmaschine']]} />
               </div>
               {mode === 'play' && (
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -513,6 +521,9 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
               onClick={() => { if (mode === 'live' && phase === 'running') liveRef.current?.focus() }}
             >
               <canvas ref={canvasRef} width={REEL_W} height={REEL_H} className="w-full h-full block" />
+              {showTake && (
+                <video src={take.url} controls playsInline className="absolute inset-0 w-full h-full bg-black" />
+              )}
               {recording && phase === 'running' && (
                 <span className="absolute top-3 left-3 flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/60 text-white text-[11px] font-mono">
                   <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" /> REC
@@ -541,7 +552,23 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
             <video ref={videoRef} muted playsInline autoPlay className="absolute w-px h-px opacity-0 pointer-events-none" />
 
             <div className="flex items-center gap-2">
-              {busy ? (
+              {showTake ? (
+                <>
+                  <button
+                    onClick={discardTake}
+                    className="px-4 py-2 rounded-full border border-garden-hairline text-[14px] text-garden-ink hover:border-garden-ink-soft transition-colors"
+                  >
+                    Verwerfen
+                  </button>
+                  <button
+                    onClick={exportTake}
+                    className="px-5 py-2 rounded-full text-white text-[14px]"
+                    style={{ background: TEAL }}
+                  >
+                    ↓ Exportieren
+                  </button>
+                </>
+              ) : busy ? (
                 <button
                   onClick={stop}
                   className="px-5 py-2 rounded-full text-white text-[14px]"
@@ -568,7 +595,9 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
               )}
             </div>
             <p className="text-[12px] text-garden-muted text-center max-w-[300px] min-h-[2.5em]">
-              {camError || message || (busy
+              {camError || message || (showTake
+                ? 'Schau dir die Aufnahme an. Exportieren speichert sie als Video, Verwerfen löscht sie.'
+                : busy
                 ? (mode === 'live' ? 'Tipp einfach los. Esc oder Stopp beendet die Aufnahme.' : 'Esc oder Stopp bricht ab.')
                 : (mode === 'live'
                   ? 'Nach dem Countdown tippst du selbst. Der Tab muss dabei im Vordergrund bleiben.'

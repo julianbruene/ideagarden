@@ -1,21 +1,27 @@
-// Studio: draws a typing reel (webcam on top, white paper below) onto a
-// 1080×1920 canvas, and helps with typing rhythm and recording.
+// Studio: draws a typing reel onto a 1080×1920 canvas in Idea Garden's own
+// typewriter look — webcam on top, white paper below; the line being typed
+// rests on a deep-teal carriage bar and the paper slides up above it.
 
 export const REEL_W = 1080
 export const REEL_H = 1920
 const CAM_SHARE = 0.4
-const PAD_X = 96
-const INK = '#1B1A17'
+const PAD_X = 104
+const INK = '#4A4743'
+const TEAL = '#10454B'
+const BELOW = '#EDF2F2'
+const SIZE = 44                 // Courier Prime, px
+const LH = 80                   // line height, px
+const BAR_AT = 0.74             // carriage position within the paper area
 
 export interface ReelFrame {
   video: HTMLVideoElement | null   // webcam, or null when the camera is off
   header: string[]                 // already formatted header lines
   text: string                     // the text typed so far
-  family: string                   // CSS font family
-  mono: boolean
+  family: string                   // CSS font family (Courier Prime)
   cursorSolid: boolean             // while typing the cursor doesn't blink
-  countdown: number | null         // 3, 2, 1 overlay (preview only)
+  countdown: number | null         // 3, 2, 1 overlay
   now: number
+  scroll: { rows: number }         // mutable: eased scroll position between frames
 }
 
 // --- layout -------------------------------------------------------------
@@ -57,82 +63,86 @@ function drawCover(ctx: CanvasRenderingContext2D, v: HTMLVideoElement, w: number
   ctx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, w, h)
 }
 
-function cropMarks(ctx: CanvasRenderingContext2D, top: number) {
-  ctx.strokeStyle = '#8F8A80'
-  ctx.lineWidth = 2
-  const y = top + 54, len = 36, x1 = 56, x2 = REEL_W - 56
-  ctx.beginPath()
-  // top-left └ and top-right ┘ like a page corner
-  ctx.moveTo(x1 + len, y); ctx.lineTo(x1 + len, y - len + 6)
-  ctx.moveTo(x1, y); ctx.lineTo(x1 + len, y)
-  ctx.moveTo(x2 - len, y - len + 6); ctx.lineTo(x2 - len, y)
-  ctx.lineTo(x2, y)
-  ctx.stroke()
-}
-
 export function drawReel(ctx: CanvasRenderingContext2D, f: ReelFrame) {
   const camH = f.video ? Math.round(REEL_H * CAM_SHARE) : 0
+  const barY = Math.round(camH + (REEL_H - camH) * BAR_AT)
 
   // Camera
-  ctx.fillStyle = '#1B1A17'
-  ctx.fillRect(0, 0, REEL_W, camH)
-  if (f.video && f.video.readyState >= 2) drawCover(ctx, f.video, REEL_W, camH)
-
-  // Paper
-  ctx.fillStyle = '#FFFFFF'
-  ctx.fillRect(0, camH, REEL_W, REEL_H - camH)
-  cropMarks(ctx, camH)
-
-  const size = f.mono ? 40 : 44
-  const lh = Math.round(size * 1.55)
-  const maxW = REEL_W - PAD_X * 2
-  const top = camH + 120
-  const bottom = REEL_H - 140
-
-  ctx.textBaseline = 'alphabetic'
-  ctx.fillStyle = INK
-
-  // Header (bold caps) + body lines
-  ctx.font = `700 ${size}px ${f.family}`
-  const headLines = f.header.flatMap((h) => wrap(ctx, h, maxW))
-  ctx.font = `${f.mono ? 400 : 500} ${size}px ${f.family}`
-  const bodyLines = wrap(ctx, f.text, maxW)
-
-  const total = headLines.length + bodyLines.length
-  const fit = Math.floor((bottom - top) / lh)
-  const skip = Math.max(0, total - fit) // paper scrolls up once it's full
-
-  let row = 0
-  let caretX = PAD_X, caretRow = 0
-  const put = (line: string, bold: boolean) => {
-    if (row >= skip) {
-      const y = top + (row - skip) * lh + size
-      ctx.font = `${bold ? 700 : f.mono ? 400 : 500} ${size}px ${f.family}`
-      ctx.fillText(line, PAD_X, y)
-      caretX = PAD_X + ctx.measureText(line).width
-      caretRow = row - skip
-    }
-    row++
+  if (camH) {
+    ctx.fillStyle = '#1B1A17'
+    ctx.fillRect(0, 0, REEL_W, camH)
+    if (f.video && f.video.readyState >= 2) drawCover(ctx, f.video, REEL_W, camH)
   }
-  headLines.forEach((l) => put(l, true))
-  bodyLines.forEach((l) => put(l, false))
-  if (bodyLines.length === 0) { caretX = PAD_X; caretRow = row - skip }
 
+  // Paper above the carriage
+  ctx.fillStyle = '#FFFFFF'
+  ctx.fillRect(0, camH, REEL_W, barY - camH)
+
+  // Lines: header (bold), a blank line, then the text
+  const maxW = REEL_W - PAD_X * 2
+  ctx.font = `700 ${SIZE}px ${f.family}`
+  const head = f.header.flatMap((h) => wrap(ctx, h, maxW))
+  ctx.font = `400 ${SIZE}px ${f.family}`
+  const body = wrap(ctx, f.text, maxW)
+  const lines: { t: string; bold: boolean }[] = [
+    ...head.map((t) => ({ t, bold: true })),
+    ...(head.length ? [{ t: '', bold: false }] : []),
+    ...body.map((t) => ({ t, bold: false })),
+  ]
+  if (lines.length === 0) lines.push({ t: '', bold: false })
+
+  // The last line sits on the bar; ease towards it so the paper glides up
+  const target = lines.length - 1
+  const sc = f.scroll
+  sc.rows = Math.abs(target - sc.rows) > 6 ? target : sc.rows + (target - sc.rows) * 0.18
+  const lastBase = barY - 18 // baseline of the line on the carriage
+
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(0, camH, REEL_W, barY - camH)
+  ctx.clip()
+  ctx.fillStyle = INK
+  let caretX = PAD_X, caretBase = lastBase
+  lines.forEach((l, i) => {
+    const y = lastBase - (sc.rows - i) * LH
+    ctx.font = `${l.bold ? 700 : 400} ${SIZE}px ${f.family}`
+    if (y > camH - LH && y < barY + LH) ctx.fillText(l.t, PAD_X, y)
+    if (i === lines.length - 1) { caretX = PAD_X + ctx.measureText(l.t).width; caretBase = y }
+  })
   // Cursor
   if (f.cursorSolid || Math.floor(f.now / 530) % 2 === 0) {
-    const y = top + caretRow * lh
-    ctx.fillStyle = INK
-    ctx.fillRect(caretX + 3, y + size * 0.08, 3, size * 1.12)
+    ctx.fillStyle = TEAL
+    ctx.fillRect(caretX + 3, caretBase - SIZE * 0.82, 3, SIZE * 1.05)
   }
+  ctx.restore()
+
+  // The machine: tinted area below, teal bar, soft shadow, knob
+  ctx.fillStyle = BELOW
+  ctx.fillRect(0, barY, REEL_W, REEL_H - barY)
+  const g = ctx.createLinearGradient(0, barY, 0, barY + 26)
+  g.addColorStop(0, 'rgba(0,0,0,0.10)')
+  g.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = g
+  ctx.fillRect(0, barY, REEL_W, 26)
+  ctx.fillStyle = TEAL
+  ctx.fillRect(0, barY - 3, REEL_W, 7)
+  const kw = 92, kh = 30, kx = (REEL_W - kw) / 2, ky = barY - kh / 2 + 0.5
+  ctx.beginPath()
+  ctx.roundRect(kx, ky, kw, kh, kh / 2)
+  ctx.fillStyle = '#F7F6F3'
+  ctx.fill()
+  ctx.lineWidth = 2.5
+  ctx.strokeStyle = 'rgba(16,69,75,0.6)'
+  ctx.stroke()
 
   // Countdown
   if (f.countdown) {
-    ctx.fillStyle = 'rgba(255,255,255,0.82)'
-    ctx.fillRect(0, camH, REEL_W, REEL_H - camH)
-    ctx.fillStyle = '#10454B'
-    ctx.font = `500 260px ${f.family}`
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'
+    ctx.fillRect(0, camH, REEL_W, barY - camH)
+    ctx.fillStyle = TEAL
+    ctx.font = `700 220px ${f.family}`
     const t = String(f.countdown)
-    ctx.fillText(t, (REEL_W - ctx.measureText(t).width) / 2, camH + (REEL_H - camH) / 2 + 90)
+    ctx.fillText(t, (REEL_W - ctx.measureText(t).width) / 2, camH + (barY - camH) / 2 + 80)
   }
 }
 
@@ -169,10 +179,7 @@ export function pickMimeType(): { mime: string; ext: string } {
   return { mime: '', ext: 'webm' }
 }
 
-export function headerLines(r: { place: string; date_label: string; number: number; title: string }): string[] {
-  const up = (t: string) => t.trim().toLocaleUpperCase('de-DE')
-  const first = [up(r.place), up(r.date_label)].filter(Boolean).join(', ')
-  const no = `No. ${String(r.number).padStart(3, '0')}` // stays "No.", like a typed issue number
-  const second = r.title.trim() ? `${no} – ${up(r.title)}` : no
-  return [first, second].filter(Boolean)
+/** The heading is free text you set yourself — one or more lines, may be empty. */
+export function headerLines(r: { title: string }): string[] {
+  return r.title.split('\n').map((l) => l.trimEnd()).filter((l, i, a) => l || (i > 0 && i < a.length - 1))
 }

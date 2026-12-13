@@ -25,7 +25,7 @@ export async function POST(req: Request) {
       // New reels inherit the last one's place and look
       place: body.place ?? last?.place ?? '',
       date_label: body.date_label ?? '',
-      font: last?.font ?? 'serif',
+      font: 'mono',
       camera: last?.camera ?? true,
       key_sound: last?.key_sound ?? true,
       speed: last?.speed ?? 'natural',
