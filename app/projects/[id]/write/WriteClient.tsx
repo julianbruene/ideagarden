@@ -3,14 +3,16 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { Special_Elite } from 'next/font/google'
+import { Courier_Prime } from 'next/font/google'
 import type { Project, Input } from '@/lib/types'
 import { playKey, caretTop } from '@/lib/typewriter'
 
-const typewriterFont = Special_Elite({ weight: '400', subsets: ['latin'], display: 'swap' })
+const typewriterFont = Courier_Prime({ weight: ['400', '700'], subsets: ['latin'], display: 'swap' })
+// Line height of the typewriter text (px) — also the height of the guide band
+const TW_LINE = 28
 
 // Where the current line sits in typewriter mode (fraction of viewport height)
-const TYPEWRITER_LINE = 0.42
+const TYPEWRITER_LINE = 0.58
 
 function readPref(key: string, fallback: boolean) {
   if (typeof window === 'undefined') return fallback
@@ -62,8 +64,22 @@ export default function WriteClient({ project: initialProject, notes }: Props) {
 
   function toggleTypewriter() {
     setTypewriter((on) => { writePref('ig-typewriter', !on); return !on })
-    setTimeout(() => { textRef.current?.focus(); centerCaret('auto') }, 50)
   }
+
+  // Entering typewriter mode: roll the paper to the end of the text, so the
+  // last line rests on the carriage and you continue right there.
+  useEffect(() => {
+    if (!typewriter) return
+    const id = setTimeout(() => {
+      const ta = textRef.current
+      if (!ta) return
+      ta.focus({ preventScroll: true })
+      ta.setSelectionRange(ta.value.length, ta.value.length)
+      centerCaret('auto')
+    }, 60)
+    return () => clearTimeout(id)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typewriter])
   function toggleKeySound() {
     setKeySound((on) => { writePref('ig-typewriter-sound', !on); return !on })
   }
@@ -221,7 +237,7 @@ export default function WriteClient({ project: initialProject, notes }: Props) {
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex flex-col transition-colors duration-300 ${typewriter ? 'bg-[#FBF8F1]' : 'bg-white'}`}
+      className={`fixed inset-0 z-50 flex flex-col transition-colors duration-300 bg-white`}
       style={{ minHeight: '100dvh' }}
     >
       <div className="relative z-10 flex-shrink-0 flex items-center justify-between px-4 md:px-6 py-3">
@@ -276,17 +292,32 @@ export default function WriteClient({ project: initialProject, notes }: Props) {
       </div>
 
       <div className="relative flex-1 min-h-0">
-        {/* Typewriter guide: a faint band where the current line sits */}
+        {/* Typewriter: a soft warm light falls on the paper just above the carriage */}
         {typewriter && (
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-x-0 border-y border-garden-accent/10 bg-garden-accent/[0.04]"
-            style={{ top: `${TYPEWRITER_LINE * 100}%`, height: 36 }}
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background: `radial-gradient(ellipse 38% 30% at 50% calc(${TYPEWRITER_LINE * 100}% - 20px), rgba(255,238,200,0.55), rgba(255,255,255,0) 70%)`,
+            }}
           />
         )}
-        <div ref={scrollRef} className="absolute inset-0 overflow-y-auto">
+        <div
+          ref={scrollRef}
+          className="absolute inset-0 overflow-y-auto"
+          onMouseDown={(e) => {
+            // Clicking empty paper in typewriter mode puts you back at the carriage
+            if (!typewriter || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return
+            e.preventDefault()
+            const ta = textRef.current
+            if (!ta) return
+            ta.focus({ preventScroll: true })
+            ta.setSelectionRange(ta.value.length, ta.value.length)
+            centerCaret('smooth')
+          }}
+        >
           <div
-            className="max-w-4xl mx-auto px-6 md:px-12 lg:px-16 py-6 md:py-12 lg:py-16"
+            className={`mx-auto px-6 md:px-12 lg:px-16 py-6 md:py-12 lg:py-16 ${typewriter ? 'max-w-[38rem]' : 'max-w-4xl'}`}
             style={typewriter ? { paddingTop: `${TYPEWRITER_LINE * 100}vh`, paddingBottom: '60vh' } : undefined}
           >
             <input
@@ -294,7 +325,7 @@ export default function WriteClient({ project: initialProject, notes }: Props) {
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Titel"
               className={`w-full text-garden-text bg-transparent outline-none placeholder:text-garden-muted-soft/50 mb-10 leading-tight ${
-                typewriter ? `${typewriterFont.className} text-2xl md:text-4xl` : 'font-display text-3xl md:text-5xl'
+                typewriter ? `${typewriterFont.className} text-xl md:text-2xl tracking-tight` : 'font-display text-3xl md:text-5xl'
               }`}
               style={{ fontWeight: typewriter ? 400 : 500 }}
             />
@@ -311,11 +342,26 @@ export default function WriteClient({ project: initialProject, notes }: Props) {
                 typewriter ? typewriterFont.className : 'font-serif text-lg md:text-xl'
               }`}
               style={typewriter
-                ? { fontSize: 19, lineHeight: '36px', fontWeight: 400, minHeight: '36px', caretColor: '#E6734E' }
+                ? { fontSize: 15, lineHeight: `${TW_LINE}px`, fontWeight: 400, minHeight: `${TW_LINE}px`, color: '#4A4743', caretColor: '#2B2926' }
                 : { lineHeight: 1.8, minHeight: '70vh', fontWeight: 400 }}
             />
           </div>
         </div>
+
+        {/* Typewriter carriage: the current line rests on this bar and the paper
+            slides up above it; below the bar the page is covered, like the machine. */}
+        {typewriter && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 bottom-0"
+            style={{ top: `calc(${TYPEWRITER_LINE * 100}% + ${TW_LINE + 4}px)` }}
+          >
+            <div className="absolute inset-0 bg-[#EEEDEA]" />
+            <div className="absolute inset-x-0 top-0 h-[3px] bg-[#3A3834]" />
+            <div className="absolute inset-x-0 top-[3px] h-3 bg-gradient-to-b from-black/10 to-transparent" />
+            <span className="absolute left-1/2 -translate-x-1/2 -top-[5px] w-10 h-[13px] rounded-full bg-[#F7F6F3] border border-[#3A3834]/50" />
+          </div>
+        )}
       </div>
 
       {/* Edge tab — desktop */}
