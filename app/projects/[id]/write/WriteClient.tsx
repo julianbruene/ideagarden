@@ -3,7 +3,22 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
+import { Special_Elite } from 'next/font/google'
 import type { Project, Input } from '@/lib/types'
+import { playKey, caretTop } from '@/lib/typewriter'
+
+const typewriterFont = Special_Elite({ weight: '400', subsets: ['latin'], display: 'swap' })
+
+// Where the current line sits in typewriter mode (fraction of viewport height)
+const TYPEWRITER_LINE = 0.42
+
+function readPref(key: string, fallback: boolean) {
+  if (typeof window === 'undefined') return fallback
+  try { const v = localStorage.getItem(key); return v === null ? fallback : v === '1' } catch { return fallback }
+}
+function writePref(key: string, on: boolean) {
+  try { localStorage.setItem(key, on ? '1' : '0') } catch { /* private mode */ }
+}
 
 interface Props {
   project: Project
@@ -32,6 +47,62 @@ export default function WriteClient({ project: initialProject, notes }: Props) {
   const [editingNoteField, setEditingNoteField] = useState<'content' | 'transcript'>('content')
   const [editNoteDraft, setEditNoteDraft] = useState('')
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set())
+
+  // ── Typewriter mode ───────────────────────────────────────────
+  const [typewriter, setTypewriter] = useState(false)
+  const [keySound, setKeySound] = useState(true)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const textRef = useRef<HTMLTextAreaElement>(null)
+
+  // Load saved preferences after mount (localStorage isn't there during SSR)
+  useEffect(() => {
+    setTypewriter(readPref('ig-typewriter', false))
+    setKeySound(readPref('ig-typewriter-sound', true))
+  }, [])
+
+  function toggleTypewriter() {
+    setTypewriter((on) => { writePref('ig-typewriter', !on); return !on })
+    setTimeout(() => { textRef.current?.focus(); centerCaret('auto') }, 50)
+  }
+  function toggleKeySound() {
+    setKeySound((on) => { writePref('ig-typewriter-sound', !on); return !on })
+  }
+
+  // Keep the line with the caret at a fixed height — the paper moves, not your eyes.
+  const centerCaret = useCallback((behavior: ScrollBehavior = 'auto') => {
+    const box = scrollRef.current
+    const ta = textRef.current
+    if (!box || !ta) return
+    const taTop = ta.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
+    const y = taTop + caretTop(ta)
+    box.scrollTo({ top: Math.max(0, y - box.clientHeight * TYPEWRITER_LINE), behavior })
+  }, [])
+
+  // Textarea grows with its content so the page (not the field) scrolls
+  useEffect(() => {
+    const ta = textRef.current
+    if (!ta) return
+    ta.style.height = 'auto'
+    ta.style.height = `${ta.scrollHeight}px`
+    if (typewriter && document.activeElement === ta) requestAnimationFrame(() => centerCaret())
+  }, [content, typewriter, centerCaret])
+
+  function handleWriteKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (!typewriter) return
+    if (e.key === 'Enter') {
+      if (keySound) playKey('return')
+      requestAnimationFrame(() => centerCaret('smooth'))
+      return
+    }
+    if (!keySound || e.metaKey || e.ctrlKey || e.altKey) return
+    if (e.key === 'Backspace' || e.key === 'Delete') playKey('back')
+    else if (e.key === ' ') playKey('space')
+    else if (e.key.length === 1) playKey('key')
+  }
+
+  function handleCaretMove() {
+    if (typewriter) requestAnimationFrame(() => centerCaret())
+  }
 
   function toggleSectionCollapse(id: string) {
     setCollapsedSections((prev) => {
@@ -149,8 +220,11 @@ export default function WriteClient({ project: initialProject, notes }: Props) {
     : `/projects/${initialProject.id}`
 
   return (
-    <div className="fixed inset-0 bg-white z-50 flex flex-col" style={{ minHeight: '100dvh' }}>
-      <div className="flex-shrink-0 flex items-center justify-between px-4 md:px-6 py-3">
+    <div
+      className={`fixed inset-0 z-50 flex flex-col transition-colors duration-300 ${typewriter ? 'bg-[#FBF8F1]' : 'bg-white'}`}
+      style={{ minHeight: '100dvh' }}
+    >
+      <div className="relative z-10 flex-shrink-0 flex items-center justify-between px-4 md:px-6 py-3">
         <Link
           href={backHref}
           className="p-1.5 -ml-1.5 rounded-lg text-garden-muted/50 hover:text-garden-muted hover:bg-garden-bg transition-colors flex items-center gap-1.5"
@@ -162,29 +236,85 @@ export default function WriteClient({ project: initialProject, notes }: Props) {
           </svg>
           <span className="text-xs hidden md:inline">Zurück</span>
         </Link>
+
+        <div className={`flex items-center gap-1 ${panelOpen ? 'md:mr-80' : 'md:mr-8'}`}>
+          {typewriter && (
+            <button
+              onClick={toggleKeySound}
+              title={keySound ? 'Tippgeräusche aus' : 'Tippgeräusche an'}
+              className="p-1.5 rounded-lg text-garden-muted/60 hover:text-garden-ink hover:bg-black/5 transition-colors"
+            >
+              {keySound ? (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14" />
+                </svg>
+              ) : (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <line x1="22" y1="9" x2="16" y2="15" /><line x1="16" y1="9" x2="22" y2="15" />
+                </svg>
+              )}
+            </button>
+          )}
+          <button
+            onClick={toggleTypewriter}
+            title="Schreibmaschinen-Modus"
+            className={`px-3 py-1.5 rounded-full text-xs transition-colors flex items-center gap-1.5 ${
+              typewriter
+                ? 'bg-garden-ink text-white'
+                : 'text-garden-muted hover:text-garden-ink hover:bg-black/5'
+            }`}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
+              <rect x="2" y="9" width="20" height="11" rx="2" />
+              <path d="M6 9V4h12v5M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 17h8" />
+            </svg>
+            Schreibmaschine
+          </button>
+        </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto">
-        <div className="max-w-4xl mx-auto px-6 md:px-12 lg:px-16 py-6 md:py-12 lg:py-16">
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Titel"
-            className="w-full font-display text-3xl md:text-5xl text-garden-text bg-transparent outline-none placeholder:text-garden-muted-soft/50 mb-10 leading-tight"
-            style={{ fontWeight: 500 }}
+      <div className="relative flex-1 min-h-0">
+        {/* Typewriter guide: a faint band where the current line sits */}
+        {typewriter && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 border-y border-garden-accent/10 bg-garden-accent/[0.04]"
+            style={{ top: `${TYPEWRITER_LINE * 100}%`, height: 36 }}
           />
+        )}
+        <div ref={scrollRef} className="absolute inset-0 overflow-y-auto">
+          <div
+            className="max-w-4xl mx-auto px-6 md:px-12 lg:px-16 py-6 md:py-12 lg:py-16"
+            style={typewriter ? { paddingTop: `${TYPEWRITER_LINE * 100}vh`, paddingBottom: '60vh' } : undefined}
+          >
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Titel"
+              className={`w-full text-garden-text bg-transparent outline-none placeholder:text-garden-muted-soft/50 mb-10 leading-tight ${
+                typewriter ? `${typewriterFont.className} text-2xl md:text-4xl` : 'font-display text-3xl md:text-5xl'
+              }`}
+              style={{ fontWeight: typewriter ? 400 : 500 }}
+            />
 
-          <textarea
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            placeholder="Hier schreiben…"
-            className="w-full bg-transparent outline-none resize-none font-serif text-lg md:text-xl text-garden-text placeholder:text-garden-muted-soft/40"
-            style={{
-              lineHeight: 1.8,
-              minHeight: '70vh',
-              fontWeight: 400,
-            }}
-          />
+            <textarea
+              ref={textRef}
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              onKeyDown={handleWriteKeyDown}
+              onClick={handleCaretMove}
+              onKeyUp={(e) => { if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End' || e.key.startsWith('Page')) handleCaretMove() }}
+              placeholder="Hier schreiben…"
+              className={`w-full bg-transparent outline-none resize-none overflow-hidden text-garden-text placeholder:text-garden-muted-soft/40 ${
+                typewriter ? typewriterFont.className : 'font-serif text-lg md:text-xl'
+              }`}
+              style={typewriter
+                ? { fontSize: 19, lineHeight: '36px', fontWeight: 400, minHeight: '36px', caretColor: '#E6734E' }
+                : { lineHeight: 1.8, minHeight: '70vh', fontWeight: 400 }}
+            />
+          </div>
         </div>
       </div>
 
