@@ -25,6 +25,27 @@ function noiseBuffer(ac: AudioContext) {
   return noise
 }
 
+// All sounds go through one bus so a recorder can tap them (Studio).
+let bus: GainNode | null = null
+function out(ac: AudioContext): AudioNode {
+  if (!bus) {
+    bus = ac.createGain()
+    bus.connect(ac.destination)
+  }
+  return bus
+}
+
+/** The bus all key sounds pass through — connect it to a recorder's audio mix. */
+export function keySoundBus(): AudioNode | null {
+  const ac = audio()
+  return ac ? out(ac) : null
+}
+
+/** The shared AudioContext (for mixing other sources such as the mic into a recording). */
+export function keyAudioContext(): AudioContext | null {
+  return audio()
+}
+
 export type KeySound = 'key' | 'space' | 'back' | 'return'
 
 export function playKey(kind: KeySound) {
@@ -50,7 +71,7 @@ export function playKey(kind: KeySound) {
     zf.frequency.setValueAtTime(900, t)
     zf.frequency.exponentialRampToValueAtTime(2600, t + zipLen)
     zg.gain.value = 0.22
-    zsrc.connect(zf).connect(zg).connect(ac.destination)
+    zsrc.connect(zf).connect(zg).connect(out(ac))
     zsrc.start(t)
 
     // 2) Bell at the end of the travel: a struck metal bell has inharmonic
@@ -72,7 +93,7 @@ export function playKey(kind: KeySound) {
       g.gain.setValueAtTime(0.0001, bt)
       g.gain.exponentialRampToValueAtTime(gain, bt + 0.004)
       g.gain.exponentialRampToValueAtTime(0.0001, bt + decay)
-      o.connect(g).connect(ac.destination)
+      o.connect(g).connect(out(ac))
       o.start(bt)
       o.stop(bt + decay + 0.05)
     }
@@ -89,7 +110,7 @@ export function playKey(kind: KeySound) {
     kind === 'space' ? 700 : kind === 'back' ? 1200 : 1700 + Math.random() * 700
   g.gain.value = kind === 'space' ? 0.5 : 0.35
   src.playbackRate.value = 0.9 + Math.random() * 0.2
-  src.connect(filter).connect(g).connect(ac.destination)
+  src.connect(filter).connect(g).connect(out(ac))
   src.start(t)
 }
 

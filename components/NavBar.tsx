@@ -10,6 +10,7 @@ const gardenNav = [
   { href: '/projects', label: 'Projects' },
   { href: '/done',     label: 'Kompost' },
   { href: '/handwerk', label: 'Handwerk' },
+  { href: '/studio',   label: 'Studio' },
 ]
 
 const lernenNav = [

@@ -196,3 +196,22 @@ export interface FeedPost {
 
 export type DraftPlatform = 'threads' | 'substack' | 'both'
 export type DraftStatus = 'none' | 'writing' | 'ready' | 'sent'
+
+export interface Reel {
+  id: string
+  user_id: string
+  number: number
+  place: string
+  date_label: string
+  title: string
+  content: string
+  font: 'serif' | 'mono'
+  camera: boolean
+  mic: boolean
+  key_sound: boolean
+  speed: 'slow' | 'natural' | 'fast'
+  status: 'draft' | 'recorded'
+  recorded_at: string | null
+  created_at: string
+  updated_at: string
+}
