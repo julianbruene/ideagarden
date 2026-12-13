@@ -12,7 +12,7 @@ const typewriterFont = Courier_Prime({ weight: ['400', '700'], subsets: ['latin'
 const TW_LINE = 28
 
 // Where the current line sits in typewriter mode (fraction of viewport height)
-const TYPEWRITER_LINE = 0.7
+const TYPEWRITER_LINE = 0.78
 
 function readPref(key: string, fallback: boolean) {
   if (typeof window === 'undefined') return fallback
@@ -292,16 +292,6 @@ export default function WriteClient({ project: initialProject, notes }: Props) {
       </div>
 
       <div className="relative flex-1 min-h-0">
-        {/* Typewriter: a soft warm light falls on the paper just above the carriage */}
-        {typewriter && (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background: `radial-gradient(ellipse 38% 30% at 50% calc(${TYPEWRITER_LINE * 100}% - 20px), rgba(255,238,200,0.55), rgba(255,255,255,0) 70%)`,
-            }}
-          />
-        )}
         <div
           ref={scrollRef}
           className="absolute inset-0 overflow-y-auto"
@@ -342,7 +332,7 @@ export default function WriteClient({ project: initialProject, notes }: Props) {
                 typewriter ? typewriterFont.className : 'font-serif text-lg md:text-xl'
               }`}
               style={typewriter
-                ? { fontSize: 15, lineHeight: `${TW_LINE}px`, fontWeight: 400, minHeight: `${TW_LINE}px`, color: '#4A4743', caretColor: '#2B2926' }
+                ? { fontSize: 15, lineHeight: `${TW_LINE}px`, fontWeight: 400, minHeight: `${TW_LINE}px`, color: '#4A4743', caretColor: '#10454B' }
                 : { lineHeight: 1.8, minHeight: '70vh', fontWeight: 400 }}
             />
           </div>
@@ -356,10 +346,10 @@ export default function WriteClient({ project: initialProject, notes }: Props) {
             className="pointer-events-none absolute inset-x-0 bottom-0"
             style={{ top: `calc(${TYPEWRITER_LINE * 100}% + ${TW_LINE + 4}px)` }}
           >
-            <div className="absolute inset-0 bg-[#EEEDEA]" />
-            <div className="absolute inset-x-0 top-0 h-[3px] bg-[#3A3834]" />
+            <div className="absolute inset-0 bg-[#EDF2F2]" />
+            <div className="absolute inset-x-0 top-0 h-[3px] bg-[#10454B]" />
             <div className="absolute inset-x-0 top-[3px] h-3 bg-gradient-to-b from-black/10 to-transparent" />
-            <span className="absolute left-1/2 -translate-x-1/2 -top-[5px] w-10 h-[13px] rounded-full bg-[#F7F6F3] border border-[#3A3834]/50" />
+            <span className="absolute left-1/2 -translate-x-1/2 -top-[5px] w-10 h-[13px] rounded-full bg-[#F7F6F3] border border-[#10454B]/60" />
           </div>
         )}
       </div>
