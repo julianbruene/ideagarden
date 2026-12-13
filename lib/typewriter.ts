@@ -33,18 +33,49 @@ export function playKey(kind: KeySound) {
   const t = ac.currentTime
 
   if (kind === 'return') {
-    // carriage thunk + bell
-    playKey('space')
-    const o = ac.createOscillator()
-    const g = ac.createGain()
-    o.type = 'sine'
-    o.frequency.value = 2093 // C7
-    g.gain.setValueAtTime(0.0001, t + 0.05)
-    g.gain.exponentialRampToValueAtTime(0.12, t + 0.06)
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.2)
-    o.connect(g).connect(ac.destination)
-    o.start(t + 0.05)
-    o.stop(t + 1.25)
+    // 1) Carriage return: a short ratcheting zip as the carriage slides back
+    const zipLen = 0.22
+    const zbuf = ac.createBuffer(1, Math.floor(ac.sampleRate * zipLen), ac.sampleRate)
+    const zd = zbuf.getChannelData(0)
+    for (let i = 0; i < zd.length; i++) {
+      const ratchet = (Math.floor(i / (ac.sampleRate * 0.012)) % 2) ? 1 : 0.35 // ~40 clicks/s
+      zd[i] = (Math.random() * 2 - 1) * ratchet * (1 - i / zd.length)
+    }
+    const zsrc = ac.createBufferSource()
+    const zf = ac.createBiquadFilter()
+    const zg = ac.createGain()
+    zsrc.buffer = zbuf
+    zf.type = 'bandpass'
+    zf.Q.value = 2
+    zf.frequency.setValueAtTime(900, t)
+    zf.frequency.exponentialRampToValueAtTime(2600, t + zipLen)
+    zg.gain.value = 0.22
+    zsrc.connect(zf).connect(zg).connect(ac.destination)
+    zsrc.start(t)
+
+    // 2) Bell at the end of the travel: a struck metal bell has inharmonic
+    //    partials that die away at different speeds — that's the "ding".
+    const bt = t + zipLen + 0.02
+    const fundamental = 1760
+    const partials: [number, number, number][] = [
+      // [ratio, gain, decay seconds]
+      [1, 0.16, 1.6],
+      [2.76, 0.07, 0.9],
+      [5.4, 0.035, 0.45],
+      [8.93, 0.018, 0.25],
+    ]
+    for (const [ratio, gain, decay] of partials) {
+      const o = ac.createOscillator()
+      const g = ac.createGain()
+      o.type = 'sine'
+      o.frequency.value = fundamental * ratio
+      g.gain.setValueAtTime(0.0001, bt)
+      g.gain.exponentialRampToValueAtTime(gain, bt + 0.004)
+      g.gain.exponentialRampToValueAtTime(0.0001, bt + decay)
+      o.connect(g).connect(ac.destination)
+      o.start(bt)
+      o.stop(bt + decay + 0.05)
+    }
     return
   }
 

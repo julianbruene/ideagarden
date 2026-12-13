@@ -12,7 +12,7 @@ const typewriterFont = Courier_Prime({ weight: ['400', '700'], subsets: ['latin'
 const TW_LINE = 28
 
 // Where the current line sits in typewriter mode (fraction of viewport height)
-const TYPEWRITER_LINE = 0.58
+const TYPEWRITER_LINE = 0.7
 
 function readPref(key: string, fallback: boolean) {
   if (typeof window === 'undefined') return fallback
