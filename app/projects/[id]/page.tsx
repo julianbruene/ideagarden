@@ -38,15 +38,13 @@ export default async function ProjectDetailPage({ params }: Props) {
     ])
 
     // Split the single fetch into the two book-level lists.
-    const bookNotes = (allNotes ?? []).filter((n) => !n.is_open_point)
-    const openPoints = (allNotes ?? []).filter((n) => n.is_open_point)
+    const bookNotes = allNotes ?? []
 
     return (
       <BookDetailClient
         book={project}
         initialChapters={chapters ?? []}
         initialBookNotes={bookNotes}
-        initialOpenPoints={openPoints}
       />
     )
   }

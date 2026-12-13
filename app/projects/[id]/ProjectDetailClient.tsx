@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import NavBar from '@/components/NavBar'
 import ProjectOutline, { type ProjectOutlineHandle } from '@/components/ProjectOutline'
-import IdeaChat from '@/components/IdeaChat'
-import type { Project, Input, ChatRole } from '@/lib/types'
+import MicButton from '@/components/MicButton'
+import type { Project, Input } from '@/lib/types'
 
 interface Props {
   project: Project
@@ -30,18 +30,11 @@ export default function ProjectDetailClient({ project: initialProject, initialIn
 
   const [completing, setCompleting] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [chatOpen, setChatOpen] = useState(false)
-  const [chatRole, setChatRole] = useState<ChatRole>((project.chat_role as ChatRole) ?? 'sparring')
+  const [dictating, setDictating] = useState('')
 
-  async function changeChatRole(role: ChatRole) {
-    if (role === chatRole) return
-    setChatRole(role)
-    setProject((p) => ({ ...p, chat_role: role }))
-    await fetch(`/api/projects/${project.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_role: role }),
-    })
+  // Dictated text is appended to the Brain Dump as a new paragraph.
+  function appendToDump(text: string) {
+    setBrainDumpDraft((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n${text}` : text))
   }
   const titleRef = useRef<HTMLInputElement>(null)
   const outlineRef = useRef<ProjectOutlineHandle>(null)
@@ -117,7 +110,7 @@ export default function ProjectDetailClient({ project: initialProject, initialIn
     if (completing) return
     const what = isChapter ? 'Kapitel' : 'Projekt'
     const confirmed = window.confirm(
-      `${what} als fertig markieren? Es wird ${isChapter ? 'im Buch als fertig markiert' : 'ins Archiv verschoben und als Markdown heruntergeladen'}.`
+      `${what} als fertig markieren? Es wird ${isChapter ? 'im Buch als fertig markiert' : 'in den Kompost verschoben'}.`
     )
     if (!confirmed) return
     setCompleting(true)
@@ -139,23 +132,7 @@ export default function ProjectDetailClient({ project: initialProject, initialIn
         return
       }
 
-      // Standalone single: export + archive
-      const mdRes = await fetch(`/api/projects/${project.id}/export`)
-      if (!mdRes.ok) {
-        const data = await mdRes.json().catch(() => ({}))
-        alert(`Export fehlgeschlagen: ${data.error ?? mdRes.status}`)
-        setCompleting(false)
-        return
-      }
-      const { markdown } = await mdRes.json()
-      const blob = new Blob([markdown], { type: 'text/markdown' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `${(project.title ?? 'projekt').replace(/[^a-z0-9]/gi, '-').toLowerCase()}.md`
-      a.click()
-      URL.revokeObjectURL(url)
-
+      // Standalone single: move to Kompost (no file download)
       const patchRes = await fetch(`/api/projects/${project.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -333,7 +310,13 @@ export default function ProjectDetailClient({ project: initialProject, initialIn
 
           {/* Brain Dump — big, fills the column */}
           <div className="flex flex-col md:flex-1 md:min-h-0 px-4 md:px-6 pt-4 pb-4">
-            <p className="font-mono micro-caps text-garden-accent mb-2 flex-shrink-0">Brain Dump</p>
+            <div className="flex items-center justify-between mb-2 flex-shrink-0">
+              <p className="font-mono micro-caps text-garden-accent">Brain Dump</p>
+              <MicButton onText={appendToDump} onInterim={setDictating} />
+            </div>
+            {dictating && (
+              <p className="font-serif italic text-garden-muted mb-2 flex-shrink-0" style={{ fontSize: 15 }}>{dictating} …</p>
+            )}
             <textarea
               value={brainDumpDraft}
               onChange={(e) => setBrainDumpDraft(e.target.value)}
@@ -373,94 +356,6 @@ export default function ProjectDetailClient({ project: initialProject, initialIn
               }}
             />
           </div>
-        </div>
-      </div>
-
-      {/* Floating KI-Chat tab on right edge — opens the overlay */}
-      {!chatOpen && (
-        <button
-          onClick={() => setChatOpen(true)}
-          className="hidden md:flex fixed right-0 top-1/2 -translate-y-1/2 items-center gap-1.5 bg-garden-surface border border-r-0 border-garden-hairline rounded-l-xl py-3 px-2.5 text-garden-muted hover:text-garden-accent hover:bg-garden-accent-soft transition-colors shadow-paper z-30"
-          title="KI-Chat öffnen"
-        >
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="15 18 9 12 15 6" />
-          </svg>
-          <span className="font-mono micro-caps" style={{ writingMode: 'vertical-rl' }}>
-            KI-Chat
-          </span>
-        </button>
-      )}
-
-      {/* KI-Chat — slide-over overlay panel (right), so it never crowds the two columns */}
-      <div
-        className={`fixed inset-y-0 right-0 z-40 w-full md:w-[26rem] bg-garden-bg border-l border-garden-hairline shadow-paper-lg transform transition-transform duration-300 flex flex-col ${
-          chatOpen ? 'translate-x-0' : 'translate-x-full'
-        }`}
-        style={{ paddingBottom: '56px' }}
-        aria-hidden={!chatOpen}
-      >
-        <div className="flex-shrink-0 px-4 py-3 border-b border-garden-hairline bg-garden-surface">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-mono micro-caps text-garden-accent">KI-Chat</p>
-            <button
-              onClick={() => setChatOpen(false)}
-              className="p-1 -mr-1 text-garden-muted hover:text-garden-ink transition-colors"
-              title="Schließen"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-                <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-              </svg>
-            </button>
-          </div>
-          {/* Role selector — three pills with message counts */}
-          <div className="mt-2 flex items-center gap-1">
-            {([
-              { key: 'sparring',   label: 'Sparring' },
-              { key: 'researcher', label: 'Recherche' },
-              { key: 'editor',     label: 'Lektor' },
-            ] as { key: ChatRole; label: string }[]).map(({ key, label }) => {
-              const active = chatRole === key
-              const count = inputs.filter(
-                (i) => i.chat_role === key && i.is_note !== true && i.role === 'assistant',
-              ).length
-              return (
-                <button
-                  key={key}
-                  onClick={() => changeChatRole(key)}
-                  className={`font-mono micro-caps px-2.5 py-1 rounded transition-colors flex items-center gap-1.5 ${
-                    active
-                      ? 'bg-garden-accent-soft text-garden-accent-deep'
-                      : 'text-garden-muted-soft hover:text-garden-ink'
-                  }`}
-                  title={
-                    key === 'sparring' ? 'Stellt eine scharfe Frage, treibt das Denken weiter — sieht nur Kernidee + Outline'
-                    : key === 'researcher' ? 'Hilft bei Recherche, erklärt Konzepte, zeigt Lücken — sieht nur Kernidee + Outline'
-                    : 'Schärft den geschriebenen Text — sieht Kernidee + Outline + den Text'
-                  }
-                >
-                  {label}
-                  {count > 0 && (
-                    <span className={`tabnums text-[9px] ${active ? 'text-garden-accent-deep' : 'text-garden-muted-soft'}`}>
-                      {count}
-                    </span>
-                  )}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-        <div className="flex-1 min-h-0 flex flex-col">
-          {chatOpen && (
-            <IdeaChat
-              ideaId={project.id}
-              chatEndpoint={`/api/projects/${project.id}/chat`}
-              chatRole={chatRole}
-              allInputs={inputs}
-              onMessageAdded={setInputs}
-            />
-          )}
         </div>
       </div>
 

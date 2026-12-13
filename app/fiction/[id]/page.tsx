@@ -42,15 +42,13 @@ export default async function FictionDetailPage({ params }: Props) {
         .order('created_at', { ascending: false }),
     ])
 
-    const bookNotes = (allNotes ?? []).filter((n) => !n.is_open_point)
-    const openPoints = (allNotes ?? []).filter((n) => n.is_open_point)
+    const bookNotes = allNotes ?? []
 
     return (
       <BookDetailClient
         book={project}
         initialChapters={chapters ?? []}
         initialBookNotes={bookNotes}
-        initialOpenPoints={openPoints}
       />
     )
   }
