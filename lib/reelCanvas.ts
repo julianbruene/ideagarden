@@ -5,7 +5,7 @@
 export const REEL_W = 1080
 export const REEL_H = 1920
 const CAM_SHARE = 0.4
-const PAD_X = 104
+const PAD_X = 80
 const INK = '#4A4743'
 const TEAL = '#10454B'
 const SIZE = 44                 // Courier Prime, px
@@ -115,11 +115,30 @@ export function drawReel(ctx: CanvasRenderingContext2D, f: ReelFrame) {
   }
   ctx.restore()
 
-  // Below the line the page stays white; the writing line spans the text column
+  // Below the rail the page stays white
   ctx.fillStyle = '#FFFFFF'
   ctx.fillRect(0, barY, REEL_W, REEL_H - barY)
+  // Metal rail across the page, with a soft shadow
+  const rh = 14
+  const sh = ctx.createLinearGradient(0, barY + rh / 2, 0, barY + rh / 2 + 10)
+  sh.addColorStop(0, 'rgba(0,0,0,0.16)')
+  sh.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = sh
+  ctx.fillRect(0, barY + rh / 2, REEL_W, 10)
+  const rail = ctx.createLinearGradient(0, barY - rh / 2, 0, barY + rh / 2)
+  rail.addColorStop(0, '#8E8C88')
+  rail.addColorStop(0.45, '#3E3C39')
+  rail.addColorStop(0.55, '#1F1E1C')
+  rail.addColorStop(1, '#6E6C68')
+  ctx.fillStyle = rail
+  ctx.fillRect(0, barY - rh / 2, REEL_W, rh)
+  // Teal rider that travels with the caret
+  const rw = 28, rhh = 34, rx = caretX + 4 - rw / 2, ry = barY - rhh / 2 + 4
   ctx.fillStyle = TEAL
-  ctx.fillRect(PAD_X, barY - 1, REEL_W - PAD_X * 2, 4)
+  ctx.beginPath()
+  ctx.roundRect(rx, ry, rw, rhh, 6)
+  ctx.fill()
+  ctx.fillRect(caretX + 2, ry - 12, 4, 12)
 
   // Countdown
   if (f.countdown) {

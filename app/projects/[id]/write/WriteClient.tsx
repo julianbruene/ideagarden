@@ -5,7 +5,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { Courier_Prime } from 'next/font/google'
 import type { Project, Input } from '@/lib/types'
-import { playKey, caretTop } from '@/lib/typewriter'
+import { playKey, caretPos } from '@/lib/typewriter'
 
 const typewriterFont = Courier_Prime({ weight: ['400', '700'], subsets: ['latin'], display: 'swap' })
 // Line height of the typewriter text (px) — also the height of the guide band
@@ -52,6 +52,8 @@ export default function WriteClient({ project: initialProject, notes }: Props) {
 
   // ── Typewriter mode ───────────────────────────────────────────
   const [typewriter, setTypewriter] = useState(false)
+  // x position (px, within the writing area) of the rider that follows the caret
+  const [riderX, setRiderX] = useState<number | null>(null)
   const [keySound, setKeySound] = useState(true)
   const scrollRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLTextAreaElement>(null)
@@ -90,7 +92,9 @@ export default function WriteClient({ project: initialProject, notes }: Props) {
     const ta = textRef.current
     if (!box || !ta) return
     const taTop = ta.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
-    const y = taTop + caretTop(ta)
+    const pos = caretPos(ta)
+    const y = taTop + pos.top
+    setRiderX(ta.getBoundingClientRect().left - box.getBoundingClientRect().left + pos.left)
     box.scrollTo({ top: Math.max(0, y - box.clientHeight * TYPEWRITER_LINE), behavior })
   }, [])
 
@@ -307,7 +311,7 @@ export default function WriteClient({ project: initialProject, notes }: Props) {
           }}
         >
           <div
-            className={`mx-auto px-6 md:px-12 lg:px-16 py-6 md:py-12 lg:py-16 ${typewriter ? 'max-w-[38rem]' : 'max-w-4xl'}`}
+            className={`mx-auto px-6 md:px-12 lg:px-16 py-6 md:py-12 lg:py-16 ${typewriter ? 'max-w-3xl' : 'max-w-4xl'}`}
             style={typewriter ? { paddingTop: `${TYPEWRITER_LINE * 100}vh`, paddingBottom: '60vh' } : undefined}
           >
             <input
@@ -338,17 +342,30 @@ export default function WriteClient({ project: initialProject, notes }: Props) {
           </div>
         </div>
 
-        {/* Typewriter line: the current line rests on a teal writing line that
-            spans only the text column; below it the page stays white (covers
-            the text that would otherwise continue under the line). */}
+        {/* Typewriter rail: a metal rail across the page; the current line rests
+            on it and a small teal rider travels along with the caret. Below the
+            rail the page stays white (it covers the text continuing under it). */}
         {typewriter && (
           <div
             aria-hidden
             className="pointer-events-none absolute inset-x-0 bottom-0 bg-white"
             style={{ top: `calc(${TYPEWRITER_LINE * 100}% + ${TW_LINE + 4}px)` }}
           >
-            <div className="max-w-[38rem] mx-auto px-6 md:px-12 lg:px-16">
-              <div className="h-[2px] bg-[#10454B]" />
+            <div
+              className="relative h-[7px]"
+              style={{
+                background: 'linear-gradient(#8E8C88, #3E3C39 45%, #1F1E1C 55%, #6E6C68)',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.18)',
+              }}
+            >
+              {riderX !== null && (
+                <span
+                  className="absolute -top-[5px] w-[14px] h-[17px] rounded-[3px] bg-[#10454B] transition-[left] duration-100 ease-out"
+                  style={{ left: riderX - 7, boxShadow: '0 1px 2px rgba(0,0,0,0.3)' }}
+                >
+                  <span className="absolute left-[6px] -top-[6px] w-[2px] h-[6px] bg-[#10454B]" />
+                </span>
+              )}
             </div>
           </div>
         )}

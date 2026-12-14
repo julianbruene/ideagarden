@@ -122,7 +122,8 @@ const MIRROR_PROPS = [
   'textTransform', 'wordSpacing', 'textIndent', 'tabSize',
 ] as const
 
-export function caretTop(ta: HTMLTextAreaElement): number {
+/** Caret line top and x offset inside a textarea (mirror-div technique). */
+export function caretPos(ta: HTMLTextAreaElement): { top: number; left: number } {
   const div = document.createElement('div')
   const cs = getComputedStyle(ta)
   const s = div.style
@@ -139,9 +140,14 @@ export function caretTop(ta: HTMLTextAreaElement): number {
   div.appendChild(marker)
   document.body.appendChild(div)
   const top = marker.offsetTop
+  const left = marker.offsetLeft
   document.body.removeChild(div)
   // An inline span sits a few px below its line box top; snap to the line grid.
   const lh = parseFloat(cs.lineHeight)
   const padTop = parseFloat(cs.paddingTop) || 0
-  return lh > 0 ? padTop + Math.floor((top - padTop) / lh) * lh : top
+  return { top: lh > 0 ? padTop + Math.floor((top - padTop) / lh) * lh : top, left }
+}
+
+export function caretTop(ta: HTMLTextAreaElement): number {
+  return caretPos(ta).top
 }
