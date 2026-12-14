@@ -4,7 +4,10 @@
 
 export const REEL_W = 1080
 export const REEL_H = 1920
-const CAM_SHARE = 0.4
+// Share of the reel the camera takes, by setting
+export const CAM_SHARES = { s: 0.3, m: 0.4, l: 0.5 } as const
+export type CamHeight = keyof typeof CAM_SHARES
+export const CAM_ZOOM_MAX = 2.5
 const PAD_X = 80
 const INK = '#4A4743'
 const TEAL = '#10454B'
@@ -23,6 +26,28 @@ export interface ReelFrame {
   now: number
   scroll: { rows: number }         // mutable: eased scroll position between frames
   size: ReelTextSize
+  cam: CamFraming
+}
+
+export interface CamFraming {
+  height: CamHeight
+  zoom: number   // 1 = just fills the area
+  x: number      // 0..1, which part of the spare width is shown (0.5 = centred)
+  y: number      // 0..1, same vertically
+}
+
+export function camHeightPx(h: CamHeight): number {
+  return Math.round(REEL_H * (CAM_SHARES[h] ?? CAM_SHARES.m))
+}
+
+/** How the webcam image maps onto the camera area: scale (canvas px per
+ *  video px), the cropped source size, and the spare source pixels that the
+ *  focus point can move through. */
+export function camGeometry(vw: number, vh: number, w: number, h: number, zoom: number) {
+  const z = Math.min(CAM_ZOOM_MAX, Math.max(1, zoom || 1))
+  const scale = Math.max(w / vw, h / vh) * z
+  const sw = w / scale, sh = h / scale
+  return { scale, sw, sh, spareX: vw - sw, spareY: vh - sh }
 }
 
 // --- layout -------------------------------------------------------------
@@ -56,24 +81,25 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number): string
 
 // --- drawing ------------------------------------------------------------
 
-function drawCover(ctx: CanvasRenderingContext2D, v: HTMLVideoElement, w: number, h: number) {
+const clamp01 = (n: number) => Math.min(1, Math.max(0, Number.isFinite(n) ? n : 0.5))
+
+function drawCover(ctx: CanvasRenderingContext2D, v: HTMLVideoElement, w: number, h: number, cam: CamFraming) {
   const vw = v.videoWidth, vh = v.videoHeight
   if (!vw || !vh) return
-  const scale = Math.max(w / vw, h / vh)
-  const sw = w / scale, sh = h / scale
-  ctx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, w, h)
+  const g = camGeometry(vw, vh, w, h, cam.zoom)
+  ctx.drawImage(v, g.spareX * clamp01(cam.x), g.spareY * clamp01(cam.y), g.sw, g.sh, 0, 0, w, h)
 }
 
 export function drawReel(ctx: CanvasRenderingContext2D, f: ReelFrame) {
   const [SIZE, LH] = TEXT_SIZES[f.size] ?? TEXT_SIZES.m
-  const camH = f.video ? Math.round(REEL_H * CAM_SHARE) : 0
+  const camH = f.video ? camHeightPx(f.cam.height) : 0
   const barY = Math.round(camH + (REEL_H - camH) * BAR_AT)
 
   // Camera
   if (camH) {
     ctx.fillStyle = '#1B1A17'
     ctx.fillRect(0, 0, REEL_W, camH)
-    if (f.video && f.video.readyState >= 2) drawCover(ctx, f.video, REEL_W, camH)
+    if (f.video && f.video.readyState >= 2) drawCover(ctx, f.video, REEL_W, camH, f.cam)
   }
 
   // Paper above the carriage

@@ -11,7 +11,7 @@ export async function POST(req: Request) {
   // Numbering continues from the highest existing reel
   const { data: last } = await supabase
     .from('reels')
-    .select('number, place, font, camera, key_sound, speed, text_size')
+    .select('number, place, font, camera, key_sound, speed, text_size, cam_height, cam_zoom, cam_x, cam_y')
     .eq('user_id', user.id)
     .order('number', { ascending: false })
     .limit(1)
@@ -30,6 +30,11 @@ export async function POST(req: Request) {
       key_sound: last?.key_sound ?? true,
       speed: last?.speed ?? 'natural',
       text_size: last?.text_size ?? 'm',
+      // …and the same camera framing, since the setup usually stays put
+      cam_height: last?.cam_height ?? 'm',
+      cam_zoom: last?.cam_zoom ?? 1,
+      cam_x: last?.cam_x ?? 0.5,
+      cam_y: last?.cam_y ?? 0.5,
     })
     .select()
     .single()

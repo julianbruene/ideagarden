@@ -6,7 +6,10 @@ import NavBar from '@/components/NavBar'
 import Sidebar from '@/components/Sidebar'
 import type { Reel } from '@/lib/types'
 import { playKey, keySoundBus, keyAudioContext } from '@/lib/typewriter'
-import { REEL_W, REEL_H, drawReel, typingDelay, pickMimeType, headerLines } from '@/lib/reelCanvas'
+import {
+  REEL_W, REEL_H, drawReel, typingDelay, pickMimeType, headerLines,
+  camHeightPx, camGeometry, CAM_ZOOM_MAX, type CamFraming,
+} from '@/lib/reelCanvas'
 
 const monoFont = Courier_Prime({ weight: ['400', '700'], subsets: ['latin'], display: 'swap' })
 
@@ -18,6 +21,12 @@ const TEAL = '#10454B'
 function pad3(n: number) {
   return String(n).padStart(3, '0')
 }
+
+function framing(r: Reel): CamFraming {
+  return { height: r.cam_height ?? 'm', zoom: r.cam_zoom ?? 1, x: r.cam_x ?? 0.5, y: r.cam_y ?? 0.5 }
+}
+
+const clamp01 = (n: number) => Math.min(1, Math.max(0, n))
 
 // Small segmented control
 function Seg<T extends string>({ value, options, onChange, disabled }: {
@@ -197,6 +206,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
           family: monoFont.style.fontFamily,
           scroll: scroll.current,
           size: r.text_size ?? 'm',
+          cam: framing(r),
           cursorSolid: now < solidUntil.current,
           countdown: countdown.current,
           now,
@@ -399,6 +409,57 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
 
   const showTake = !!take && take.reelId === selectedId && !busy
 
+  // ---- framing: drag the camera image in the preview -------------------------
+
+  const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null)
+  const canFrame = !!reel?.camera && !busy && !showTake
+
+  // Pointer position in canvas pixels, and whether it's over the camera area
+  function overCamera(e: React.PointerEvent<HTMLCanvasElement>) {
+    const r = reelRef.current
+    const rect = e.currentTarget.getBoundingClientRect()
+    const y = ((e.clientY - rect.top) / rect.height) * REEL_H
+    return !!r?.camera && y < camHeightPx(r.cam_height ?? 'm')
+  }
+
+  function onFramePointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
+    const r = reelRef.current
+    if (!canFrame || !r || !overCamera(e)) return
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    drag.current = { px: e.clientX, py: e.clientY, x: r.cam_x ?? 0.5, y: r.cam_y ?? 0.5 }
+  }
+
+  function onFramePointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
+    const canvas = e.currentTarget
+    const d = drag.current
+    if (!d) {
+      canvas.style.cursor = canFrame && overCamera(e) ? 'grab' : ''
+      return
+    }
+    canvas.style.cursor = 'grabbing'
+    const r = reelRef.current
+    const v = videoRef.current
+    if (!r || !v?.videoWidth) return
+    const toCanvas = REEL_W / canvas.getBoundingClientRect().width
+    const g = camGeometry(v.videoWidth, v.videoHeight, REEL_W, camHeightPx(r.cam_height ?? 'm'), r.cam_zoom ?? 1)
+    // Dragging the picture right reveals more of its left side
+    const dx = ((e.clientX - d.px) * toCanvas) / g.scale
+    const dy = ((e.clientY - d.py) * toCanvas) / g.scale
+    const patch: Partial<Reel> = {}
+    if (g.spareX > 0.5) patch.cam_x = clamp01(d.x - dx / g.spareX)
+    if (g.spareY > 0.5) patch.cam_y = clamp01(d.y - dy / g.spareY)
+    if (Object.keys(patch).length) update(patch, r.id)
+  }
+
+  function onFramePointerUp(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (!drag.current) return
+    drag.current = null
+    e.currentTarget.style.cursor = canFrame && overCamera(e) ? 'grab' : ''
+  }
+
+  const framed = !!reel && ((reel.cam_zoom ?? 1) !== 1 || (reel.cam_x ?? 0.5) !== 0.5 || (reel.cam_y ?? 0.5) !== 0.5)
+
   // ---- UI -----------------------------------------------------------------
 
   const inputCls = 'w-full bg-garden-surface border border-garden-hairline rounded-md px-3 py-2 text-[15px] text-garden-ink outline-none focus:border-garden-ink-soft disabled:opacity-60'
@@ -502,6 +563,54 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
               )}
               <div className="divide-y divide-garden-hairline-soft">
                 <Toggle label="Kamera" on={reel.camera} disabled={busy} onChange={(v) => update({ camera: v })} />
+                {reel.camera && (
+                  <div className="py-2 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span className="text-[14px] text-garden-ink-soft">Kamerabereich</span>
+                      <Seg
+                        value={reel.cam_height ?? 'm'}
+                        disabled={busy}
+                        onChange={(v) => update({ cam_height: v })}
+                        options={[['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']]}
+                      />
+                    </div>
+                    <label className="flex items-center justify-between gap-4">
+                      <span className="text-[14px] text-garden-ink-soft">Zoom</span>
+                      <span className="flex items-center gap-3 flex-1 max-w-[240px]">
+                        <input
+                          type="range"
+                          min={1}
+                          max={CAM_ZOOM_MAX}
+                          step={0.05}
+                          disabled={busy}
+                          value={reel.cam_zoom ?? 1}
+                          onChange={(e) => update({ cam_zoom: Number(e.target.value) })}
+                          className="flex-1 disabled:opacity-50"
+                          style={{ accentColor: TEAL }}
+                        />
+                        <span className="font-mono text-[12px] text-garden-muted w-9 text-right">
+                          {(reel.cam_zoom ?? 1).toFixed(1)}×
+                        </span>
+                      </span>
+                    </label>
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="text-[12px] text-garden-muted leading-snug">
+                        Ausschnitt: Kamerabild in der Vorschau mit der Maus verschieben.
+                        {(reel.cam_zoom ?? 1) > 1.8 && ' Ab etwa 2× wird das Bild weicher.'}
+                      </p>
+                      {framed && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => update({ cam_zoom: 1, cam_x: 0.5, cam_y: 0.5 })}
+                          className="shrink-0 text-[12px] text-garden-muted hover:text-garden-ink underline underline-offset-2 disabled:opacity-50"
+                        >
+                          Zurücksetzen
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
                 <Toggle label="Tippgeräusch" on={reel.key_sound} disabled={busy} onChange={(v) => update({ key_sound: v })} />
                 <Toggle label="Mikrofon" on={reel.mic} disabled={busy} onChange={(v) => update({ mic: v })} />
               </div>
@@ -525,7 +634,16 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
               style={{ height: 'min(72vh, 700px)', aspectRatio: '9 / 16' }}
               onClick={() => { if (mode === 'live' && phase === 'running') liveRef.current?.focus() }}
             >
-              <canvas ref={canvasRef} width={REEL_W} height={REEL_H} className="w-full h-full block" />
+              <canvas
+                ref={canvasRef}
+                width={REEL_W}
+                height={REEL_H}
+                className="w-full h-full block touch-none"
+                onPointerDown={onFramePointerDown}
+                onPointerMove={onFramePointerMove}
+                onPointerUp={onFramePointerUp}
+                onPointerCancel={onFramePointerUp}
+              />
               {showTake && (
                 <video src={take.url} controls playsInline className="absolute inset-0 w-full h-full bg-black" />
               )}

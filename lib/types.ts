@@ -211,6 +211,10 @@ export interface Reel {
   key_sound: boolean
   speed: 'slow' | 'natural' | 'fast'
   text_size: 's' | 'm' | 'l'
+  cam_height: 's' | 'm' | 'l'
+  cam_zoom: number
+  cam_x: number
+  cam_y: number
   status: 'draft' | 'recorded'
   recorded_at: string | null
   created_at: string
