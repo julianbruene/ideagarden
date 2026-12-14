@@ -211,6 +211,8 @@ export interface Reel {
   key_sound: boolean
   speed: 'slow' | 'natural' | 'fast'
   text_size: 's' | 'm' | 'l'
+  text_px: number
+  type_ms: number
   cam_height: 's' | 'm' | 'l'
   cam_zoom: number
   cam_x: number

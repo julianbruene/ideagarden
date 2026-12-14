@@ -9,6 +9,7 @@ import { playKey, keySoundBus, keyAudioContext } from '@/lib/typewriter'
 import {
   REEL_W, REEL_H, drawReel, typingDelay, pickMimeType, headerLines,
   camHeightPx, camGeometry, CAM_ZOOM_MAX, type CamFraming,
+  TEXT_PX_MIN, TEXT_PX_MAX, TYPE_MS_CALM, TYPE_MS_BRISK,
 } from '@/lib/reelCanvas'
 
 const monoFont = Courier_Prime({ weight: ['400', '700'], subsets: ['latin'], display: 'swap' })
@@ -48,6 +49,35 @@ function Seg<T extends string>({ value, options, onChange, disabled }: {
         </button>
       ))}
     </div>
+  )
+}
+
+// A labelled slider row in the settings card
+function Slider({ label, value, min, max, step, onChange, disabled, left, right, readout }: {
+  label: string; value: number; min: number; max: number; step: number
+  onChange: (v: number) => void; disabled?: boolean
+  left?: React.ReactNode; right?: React.ReactNode; readout?: string
+}) {
+  return (
+    <label className="flex items-center justify-between gap-4">
+      <span className="text-[14px] text-garden-ink-soft">{label}</span>
+      <span className="flex items-center gap-2 flex-1 max-w-[280px]">
+        {left && <span className="text-[12px] text-garden-muted">{left}</span>}
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          disabled={disabled}
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="flex-1 min-w-0 disabled:opacity-50"
+          style={{ accentColor: TEAL }}
+        />
+        {right && <span className="text-[12px] text-garden-muted">{right}</span>}
+        {readout && <span className="font-mono text-[12px] text-garden-muted w-9 text-right">{readout}</span>}
+      </span>
+    </label>
   )
 }
 
@@ -205,7 +235,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
           text: phaseRef.current === 'idle' ? r.content : typed.current,
           family: monoFont.style.fontFamily,
           scroll: scroll.current,
-          size: r.text_size ?? 'm',
+          size: r.text_px ?? 40,
           cam: framing(r),
           cursorSolid: now < solidUntil.current,
           countdown: countdown.current,
@@ -336,7 +366,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
           prev = ch
           i++
           step()
-        }, i === 0 ? 400 : typingDelay(ch, prev, r.speed))
+        }, i === 0 ? 400 : typingDelay(ch, prev, r.type_ms ?? 78))
       }
       step()
     }, 2400)
@@ -551,15 +581,31 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
                 <span className="text-[14px] text-garden-ink-soft">Modus</span>
                 <Seg value={mode} disabled={busy} onChange={changeMode} options={[['play', 'Abspielen'], ['live', 'Live tippen']]} />
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="text-[14px] text-garden-ink-soft">Schriftgröße</span>
-                <Seg value={reel.text_size ?? 'm'} disabled={busy} onChange={(v) => update({ text_size: v })} options={[['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']]} />
-              </div>
+              <Slider
+                label="Schriftgröße"
+                min={TEXT_PX_MIN}
+                max={TEXT_PX_MAX}
+                step={1}
+                disabled={busy}
+                value={reel.text_px ?? 40}
+                onChange={(v) => update({ text_px: v })}
+                left={<span className="text-[11px] leading-none">A</span>}
+                right={<span className="text-[17px] leading-none">A</span>}
+                readout={String(Math.round(reel.text_px ?? 40))}
+              />
               {mode === 'play' && (
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-[14px] text-garden-ink-soft">Tempo</span>
-                  <Seg value={reel.speed} disabled={busy} onChange={(v) => update({ speed: v })} options={[['slow', 'Ruhig'], ['natural', 'Natürlich'], ['fast', 'Zügig']]} />
-                </div>
+                // Right is brisker, so the slider runs over the inverted delay
+                <Slider
+                  label="Tempo"
+                  min={TYPE_MS_BRISK}
+                  max={TYPE_MS_CALM}
+                  step={1}
+                  disabled={busy}
+                  value={TYPE_MS_CALM + TYPE_MS_BRISK - (reel.type_ms ?? 78)}
+                  onChange={(v) => update({ type_ms: TYPE_MS_CALM + TYPE_MS_BRISK - v })}
+                  left="Ruhig"
+                  right="Zügig"
+                />
               )}
               <div className="divide-y divide-garden-hairline-soft">
                 <Toggle label="Kamera" on={reel.camera} disabled={busy} onChange={(v) => update({ camera: v })} />
@@ -574,25 +620,16 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
                         options={[['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']]}
                       />
                     </div>
-                    <label className="flex items-center justify-between gap-4">
-                      <span className="text-[14px] text-garden-ink-soft">Zoom</span>
-                      <span className="flex items-center gap-3 flex-1 max-w-[240px]">
-                        <input
-                          type="range"
-                          min={1}
-                          max={CAM_ZOOM_MAX}
-                          step={0.05}
-                          disabled={busy}
-                          value={reel.cam_zoom ?? 1}
-                          onChange={(e) => update({ cam_zoom: Number(e.target.value) })}
-                          className="flex-1 disabled:opacity-50"
-                          style={{ accentColor: TEAL }}
-                        />
-                        <span className="font-mono text-[12px] text-garden-muted w-9 text-right">
-                          {(reel.cam_zoom ?? 1).toFixed(1)}×
-                        </span>
-                      </span>
-                    </label>
+                    <Slider
+                      label="Zoom"
+                      min={1}
+                      max={CAM_ZOOM_MAX}
+                      step={0.05}
+                      disabled={busy}
+                      value={reel.cam_zoom ?? 1}
+                      onChange={(v) => update({ cam_zoom: v })}
+                      readout={`${(reel.cam_zoom ?? 1).toFixed(1)}×`}
+                    />
                     <div className="flex items-start justify-between gap-3">
                       <p className="text-[12px] text-garden-muted leading-snug">
                         Ausschnitt: Kamerabild in der Vorschau mit der Maus verschieben.

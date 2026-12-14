@@ -11,9 +11,10 @@ export const CAM_ZOOM_MAX = 2.5
 const PAD_X = 80
 const INK = '#4A4743'
 const TEAL = '#10454B'
-// Text sizes (Courier Prime px, line height px)
-export const TEXT_SIZES = { s: [34, 64], m: [40, 74], l: [46, 84] } as const
-export type ReelTextSize = keyof typeof TEXT_SIZES
+// Text size range (Courier Prime px); the line height follows the size
+export const TEXT_PX_MIN = 28
+export const TEXT_PX_MAX = 56
+const LINE_RATIO = 1.85
 const BAR_AT = 0.74             // carriage position within the paper area
 
 export interface ReelFrame {
@@ -25,7 +26,7 @@ export interface ReelFrame {
   countdown: number | null         // 3, 2, 1 overlay
   now: number
   scroll: { rows: number }         // mutable: eased scroll position between frames
-  size: ReelTextSize
+  size: number                     // text size in reel px
   cam: CamFraming
 }
 
@@ -91,7 +92,8 @@ function drawCover(ctx: CanvasRenderingContext2D, v: HTMLVideoElement, w: number
 }
 
 export function drawReel(ctx: CanvasRenderingContext2D, f: ReelFrame) {
-  const [SIZE, LH] = TEXT_SIZES[f.size] ?? TEXT_SIZES.m
+  const SIZE = Math.min(TEXT_PX_MAX, Math.max(TEXT_PX_MIN, f.size || 40))
+  const LH = Math.round(SIZE * LINE_RATIO)
   const camH = f.video ? camHeightPx(f.cam.height) : 0
   const barY = Math.round(camH + (REEL_H - camH) * BAR_AT)
 
@@ -182,12 +184,13 @@ export function drawReel(ctx: CanvasRenderingContext2D, f: ReelFrame) {
 
 // --- typing rhythm --------------------------------------------------------
 
-const BASE = { slow: 125, natural: 78, fast: 42 } as const
-export type ReelSpeed = keyof typeof BASE
+// Base delay per keystroke (ms): higher is calmer
+export const TYPE_MS_CALM = 160
+export const TYPE_MS_BRISK = 30
 
-/** Delay (ms) before typing `ch`, given the previous character. */
-export function typingDelay(ch: string, prev: string, speed: ReelSpeed): number {
-  const b = BASE[speed]
+/** Delay (ms) before typing `ch`, given the previous character and the base delay. */
+export function typingDelay(ch: string, prev: string, baseMs: number): number {
+  const b = Math.min(TYPE_MS_CALM, Math.max(TYPE_MS_BRISK, baseMs || 78))
   let d = b * (0.55 + Math.random() * 0.9)
   if ('.!?'.includes(prev)) d += b * (5 + Math.random() * 3)
   else if (',;:–—'.includes(prev)) d += b * (2 + Math.random() * 2)
