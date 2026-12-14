@@ -8,7 +8,6 @@ const CAM_SHARE = 0.4
 const PAD_X = 104
 const INK = '#4A4743'
 const TEAL = '#10454B'
-const BELOW = '#EDF2F2'
 const SIZE = 44                 // Courier Prime, px
 const LH = 80                   // line height, px
 const BAR_AT = 0.74             // carriage position within the paper area
@@ -116,24 +115,11 @@ export function drawReel(ctx: CanvasRenderingContext2D, f: ReelFrame) {
   }
   ctx.restore()
 
-  // The machine: tinted area below, teal bar, soft shadow, knob
-  ctx.fillStyle = BELOW
+  // Below the line the page stays white; the writing line spans the text column
+  ctx.fillStyle = '#FFFFFF'
   ctx.fillRect(0, barY, REEL_W, REEL_H - barY)
-  const g = ctx.createLinearGradient(0, barY, 0, barY + 26)
-  g.addColorStop(0, 'rgba(0,0,0,0.10)')
-  g.addColorStop(1, 'rgba(0,0,0,0)')
-  ctx.fillStyle = g
-  ctx.fillRect(0, barY, REEL_W, 26)
   ctx.fillStyle = TEAL
-  ctx.fillRect(0, barY - 3, REEL_W, 7)
-  const kw = 92, kh = 30, kx = (REEL_W - kw) / 2, ky = barY - kh / 2 + 0.5
-  ctx.beginPath()
-  ctx.roundRect(kx, ky, kw, kh, kh / 2)
-  ctx.fillStyle = '#F7F6F3'
-  ctx.fill()
-  ctx.lineWidth = 2.5
-  ctx.strokeStyle = 'rgba(16,69,75,0.6)'
-  ctx.stroke()
+  ctx.fillRect(PAD_X, barY - 1, REEL_W - PAD_X * 2, 4)
 
   // Countdown
   if (f.countdown) {

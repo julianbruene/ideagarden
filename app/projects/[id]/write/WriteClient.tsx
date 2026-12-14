@@ -338,18 +338,18 @@ export default function WriteClient({ project: initialProject, notes }: Props) {
           </div>
         </div>
 
-        {/* Typewriter carriage: the current line rests on this bar and the paper
-            slides up above it; below the bar the page is covered, like the machine. */}
+        {/* Typewriter line: the current line rests on a teal writing line that
+            spans only the text column; below it the page stays white (covers
+            the text that would otherwise continue under the line). */}
         {typewriter && (
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-x-0 bottom-0"
+            className="pointer-events-none absolute inset-x-0 bottom-0 bg-white"
             style={{ top: `calc(${TYPEWRITER_LINE * 100}% + ${TW_LINE + 4}px)` }}
           >
-            <div className="absolute inset-0 bg-[#EDF2F2]" />
-            <div className="absolute inset-x-0 top-0 h-[3px] bg-[#10454B]" />
-            <div className="absolute inset-x-0 top-[3px] h-3 bg-gradient-to-b from-black/10 to-transparent" />
-            <span className="absolute left-1/2 -translate-x-1/2 -top-[5px] w-10 h-[13px] rounded-full bg-[#F7F6F3] border border-[#10454B]/60" />
+            <div className="max-w-[38rem] mx-auto px-6 md:px-12 lg:px-16">
+              <div className="h-[2px] bg-[#10454B]" />
+            </div>
           </div>
         )}
       </div>
