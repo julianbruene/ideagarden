@@ -8,8 +8,9 @@ const CAM_SHARE = 0.4
 const PAD_X = 80
 const INK = '#4A4743'
 const TEAL = '#10454B'
-const SIZE = 44                 // Courier Prime, px
-const LH = 80                   // line height, px
+// Text sizes (Courier Prime px, line height px)
+export const TEXT_SIZES = { s: [34, 64], m: [40, 74], l: [46, 84] } as const
+export type ReelTextSize = keyof typeof TEXT_SIZES
 const BAR_AT = 0.74             // carriage position within the paper area
 
 export interface ReelFrame {
@@ -21,6 +22,7 @@ export interface ReelFrame {
   countdown: number | null         // 3, 2, 1 overlay
   now: number
   scroll: { rows: number }         // mutable: eased scroll position between frames
+  size: ReelTextSize
 }
 
 // --- layout -------------------------------------------------------------
@@ -63,6 +65,7 @@ function drawCover(ctx: CanvasRenderingContext2D, v: HTMLVideoElement, w: number
 }
 
 export function drawReel(ctx: CanvasRenderingContext2D, f: ReelFrame) {
+  const [SIZE, LH] = TEXT_SIZES[f.size] ?? TEXT_SIZES.m
   const camH = f.video ? Math.round(REEL_H * CAM_SHARE) : 0
   const barY = Math.round(camH + (REEL_H - camH) * BAR_AT)
 
@@ -94,7 +97,7 @@ export function drawReel(ctx: CanvasRenderingContext2D, f: ReelFrame) {
   const target = lines.length - 1
   const sc = f.scroll
   sc.rows = Math.abs(target - sc.rows) > 6 ? target : sc.rows + (target - sc.rows) * 0.18
-  const lastBase = barY - 18 // baseline of the line on the carriage
+  const lastBase = barY - 36 // baseline of the line on the carriage, with some air above the rail
 
   ctx.save()
   ctx.beginPath()

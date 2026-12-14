@@ -210,6 +210,7 @@ export interface Reel {
   mic: boolean
   key_sound: boolean
   speed: 'slow' | 'natural' | 'fast'
+  text_size: 's' | 'm' | 'l'
   status: 'draft' | 'recorded'
   recorded_at: string | null
   created_at: string

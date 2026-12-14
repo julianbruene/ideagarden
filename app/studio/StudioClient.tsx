@@ -196,6 +196,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
           text: phaseRef.current === 'idle' ? r.content : typed.current,
           family: monoFont.style.fontFamily,
           scroll: scroll.current,
+          size: r.text_size ?? 'm',
           cursorSolid: now < solidUntil.current,
           countdown: countdown.current,
           now,
@@ -488,6 +489,10 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span className="text-[14px] text-garden-ink-soft">Modus</span>
                 <Seg value={mode} disabled={busy} onChange={changeMode} options={[['play', 'Abspielen'], ['live', 'Live tippen']]} />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-[14px] text-garden-ink-soft">Schriftgröße</span>
+                <Seg value={reel.text_size ?? 'm'} disabled={busy} onChange={(v) => update({ text_size: v })} options={[['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']]} />
               </div>
               {mode === 'play' && (
                 <div className="flex flex-wrap items-center justify-between gap-3">
