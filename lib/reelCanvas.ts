@@ -15,7 +15,20 @@ const TEAL = '#10454B'
 export const TEXT_PX_MIN = 28
 export const TEXT_PX_MAX = 56
 const LINE_RATIO = 1.85
-const BAR_AT = 0.74             // carriage position within the paper area
+// Instagram lays its UI over a reel. These guide values (1080×1920) are
+// what Meta and the common creator guides use; Instagram itself doesn't
+// publish exact pixels and its layout varies a little by phone and app version.
+export const IG_SAFE = {
+  top: 270,           // header (≈14 %)
+  bottom: 420,        // name, caption (collapsed), audio
+  bottomStrict: 670,  // ads / longer captions (≈35 %)
+  right: 170,         // like / comment / share column…
+  rightFrom: 1150,    // …which starts about here
+}
+// The carriage sits just above the caption area, and lines wrap before the
+// button column, so the line being typed is never covered.
+const BAR_Y = REEL_H - IG_SAFE.bottom - 40
+const PAD_R = IG_SAFE.right
 
 export interface ReelFrame {
   video: HTMLVideoElement | null   // webcam, or null when the camera is off
@@ -95,7 +108,7 @@ export function drawReel(ctx: CanvasRenderingContext2D, f: ReelFrame) {
   const SIZE = Math.min(TEXT_PX_MAX, Math.max(TEXT_PX_MIN, f.size || 40))
   const LH = Math.round(SIZE * LINE_RATIO)
   const camH = f.video ? camHeightPx(f.cam.height) : 0
-  const barY = Math.round(camH + (REEL_H - camH) * BAR_AT)
+  const barY = BAR_Y
 
   // Camera
   if (camH) {
@@ -109,7 +122,7 @@ export function drawReel(ctx: CanvasRenderingContext2D, f: ReelFrame) {
   ctx.fillRect(0, camH, REEL_W, barY - camH)
 
   // Lines: header (bold), a blank line, then the text
-  const maxW = REEL_W - PAD_X * 2
+  const maxW = REEL_W - PAD_X - PAD_R
   ctx.font = `700 ${SIZE}px ${f.family}`
   const head = f.header.flatMap((h) => wrap(ctx, h, maxW))
   ctx.font = `400 ${SIZE}px ${f.family}`
@@ -198,6 +211,27 @@ export function typingDelay(ch: string, prev: string, baseMs: number): number {
   else if (prev === ' ' && Math.random() < 0.04) d += b * (3 + Math.random() * 4) // a short think
   if (ch === ' ') d *= 0.8
   return d
+}
+
+/** Expected typing time (ms) for a text — the average of typingDelay. */
+export function estimateTypingMs(text: string, baseMs: number): number {
+  const b = Math.min(TYPE_MS_CALM, Math.max(TYPE_MS_BRISK, baseMs || 78))
+  let ms = 400
+  let prev = '\n'
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (i > 0) {
+      let d = b
+      if ('.!?'.includes(prev)) d += b * 6.5
+      else if (',;:–—'.includes(prev)) d += b * 3
+      else if (prev === '\n') d += b * 7
+      else if (prev === ' ') d += b * 0.22
+      if (ch === ' ') d *= 0.8
+      ms += d
+    }
+    prev = ch
+  }
+  return ms
 }
 
 // --- recording ------------------------------------------------------------

@@ -3,19 +3,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Courier_Prime } from 'next/font/google'
 import NavBar from '@/components/NavBar'
+import InstagramOverlay from './InstagramOverlay'
 import Sidebar from '@/components/Sidebar'
 import type { Reel } from '@/lib/types'
 import { playKey, keySoundBus, keyAudioContext } from '@/lib/typewriter'
 import {
   REEL_W, REEL_H, drawReel, typingDelay, pickMimeType, headerLines,
-  camHeightPx, camGeometry, CAM_ZOOM_MAX, type CamFraming,
+  camHeightPx, camGeometry, CAM_ZOOM_MAX, type CamFraming, estimateTypingMs,
   TEXT_PX_MIN, TEXT_PX_MAX, TYPE_MS_CALM, TYPE_MS_BRISK,
 } from '@/lib/reelCanvas'
 
 const monoFont = Courier_Prime({ weight: ['400', '700'], subsets: ['latin'], display: 'swap' })
 
 type Mode = 'play' | 'live'
-type Phase = 'idle' | 'countdown' | 'running'
+// countdown (not recorded) → pre (camera only) → running (typing) → post (camera only)
+type Phase = 'idle' | 'countdown' | 'pre' | 'running' | 'post'
 
 const TEAL = '#10454B'
 
@@ -28,6 +30,13 @@ function framing(r: Reel): CamFraming {
 }
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n))
+
+function fmtDuration(ms: number) {
+  const s = Math.round(ms / 1000)
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min`
+}
+
+const fmtSec = (s: number) => `${s % 1 ? s.toFixed(1).replace('.', ',') : s} s`
 
 // Small segmented control
 function Seg<T extends string>({ value, options, onChange, disabled }: {
@@ -109,6 +118,9 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
   const [message, setMessage] = useState('')
   const [camError, setCamError] = useState('')
   const [camRes, setCamRes] = useState<{ w: number; h: number } | null>(null)
+  const [overlay, setOverlay] = useState(false)
+  const [endsAt, setEndsAt] = useState<number | null>(null) // end of pre/post roll, for the on-screen count
+  const [, setTickNow] = useState(0)
   const [take, setTake] = useState<{ url: string; ext: string; reelId: string; number: number } | null>(null)
 
   const reel = reels.find((r) => r.id === selectedId) ?? null
@@ -139,7 +151,21 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
   useEffect(() => {
     const m = localStorage.getItem('ig-studio-mode')
     if (m === 'live' || m === 'play') setMode(m)
+    setOverlay(localStorage.getItem('ig-studio-overlay') === '1')
   }, [])
+  function toggleOverlay() {
+    setOverlay((o) => {
+      localStorage.setItem('ig-studio-overlay', o ? '0' : '1')
+      return !o
+    })
+  }
+
+  // Re-render a few times a second while a pre/post roll counts down
+  useEffect(() => {
+    if (endsAt === null) return
+    const t = window.setInterval(() => setTickNow(Date.now()), 250)
+    return () => window.clearInterval(t)
+  }, [endsAt])
   function changeMode(m: Mode) {
     setMode(m)
     localStorage.setItem('ig-studio-mode', m)
@@ -346,42 +372,73 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
     setRecording(record)
     setPhase('countdown')
     ;[3, 2, 1].forEach((n, i) => later(() => { countdown.current = n }, i * 800))
+    const preMs = Math.max(0, r.pre_s ?? 2) * 1000
     later(() => {
       countdown.current = null
-      setPhase('running')
       // Start once the countdown is gone from the canvas, so it never lands in the video
       if (record) requestAnimationFrame(() => requestAnimationFrame(() => recorder.current?.start(1000)))
-      if (mode === 'live') {
-        liveRef.current?.focus()
-        return
+      // Pre-roll: camera and empty paper, before anything is typed
+      if (preMs > 0) {
+        setPhase('pre')
+        setEndsAt(Date.now() + preMs)
       }
-      // Playback: type the prepared text with a human rhythm
-      const text = r.content
-      let i = 0
-      let prev = '\n'
-      const step = () => {
-        if (i >= text.length) {
-          later(() => stop(), 1800)
+      later(() => {
+        setPhase('running')
+        setEndsAt(null)
+        if (mode === 'live') {
+          liveRef.current?.focus()
           return
         }
-        const ch = text[i]
-        later(() => {
-          typed.current += ch
-          solidUntil.current = performance.now() + 450
-          keySound(ch)
-          prev = ch
-          i++
-          step()
-        }, i === 0 ? 400 : typingDelay(ch, prev, r.type_ms ?? 78))
-      }
-      step()
+        typeOut(r)
+      }, preMs)
     }, 2400)
+  }
+
+  // Playback: type the prepared text with a human rhythm, then the post-roll
+  function typeOut(r: Reel) {
+    const text = r.content
+    let i = 0
+    let prev = '\n'
+    const step = () => {
+      if (i >= text.length) {
+        later(() => postRoll(), 600)
+        return
+      }
+      const ch = text[i]
+      later(() => {
+        typed.current += ch
+        solidUntil.current = performance.now() + 450
+        keySound(ch)
+        prev = ch
+        i++
+        step()
+      }, i === 0 ? 400 : typingDelay(ch, prev, r.type_ms ?? 78))
+    }
+    step()
+  }
+
+  // Keep the camera rolling for a few seconds after the text, then stop
+  function postRoll() {
+    const postMs = Math.max(0, reelRef.current?.post_s ?? 3) * 1000
+    if (postMs <= 0) { stop(); return }
+    setPhase('post')
+    setEndsAt(Date.now() + postMs)
+    liveRef.current?.blur()
+    later(() => stop(), postMs)
+  }
+
+  // Stopp / Esc: while typing live, finishing starts the post-roll;
+  // anything else (or pressing again) ends right away
+  function finish() {
+    if (phaseRef.current === 'running' && mode === 'live' && (reelRef.current?.post_s ?? 3) > 0) postRoll()
+    else stop()
   }
 
   function stop() {
     timers.current.forEach((t) => window.clearTimeout(t))
     timers.current = []
     countdown.current = null
+    setEndsAt(null)
     const r = reelRef.current
     const rec = recorder.current
     if (rec && rec.state !== 'inactive') {
@@ -401,7 +458,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
   // Esc stops a running take
   useEffect(() => {
     if (!busy) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); stop() } }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); finish() } }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -493,6 +550,11 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
     drag.current = null
     e.currentTarget.style.cursor = canFrame && overCamera(e) ? 'grab' : ''
   }
+
+  const estimatedMs = reel
+    ? (reel.pre_s ?? 2) * 1000 + estimateTypingMs(reel.content, reel.type_ms ?? 78) + 600 + (reel.post_s ?? 3) * 1000
+    : 0
+  const rollLeft = endsAt !== null ? Math.max(0, Math.ceil((endsAt - Date.now()) / 1000)) : 0
 
   // Zoom up to which every reel pixel still has its own camera pixel
   const sharpZoom = reel && camRes
@@ -620,6 +682,31 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
                   readout={String(Math.round(((TYPE_MS_CALM - (reel.type_ms ?? 78)) / (TYPE_MS_CALM - TYPE_MS_BRISK)) * 99) + 1)}
                 />
               )}
+              <Slider
+                label="Vorlauf"
+                min={0}
+                max={10}
+                step={0.5}
+                disabled={busy}
+                value={reel.pre_s ?? 2}
+                onChange={(v) => update({ pre_s: v })}
+                readout={fmtSec(reel.pre_s ?? 2)}
+              />
+              <Slider
+                label="Nachlauf"
+                min={0}
+                max={10}
+                step={0.5}
+                disabled={busy}
+                value={reel.post_s ?? 3}
+                onChange={(v) => update({ post_s: v })}
+                readout={fmtSec(reel.post_s ?? 3)}
+              />
+              <p className="text-[12px] text-garden-muted leading-snug">
+                {mode === 'play'
+                  ? <>Geschätzte Länge: <span className="font-mono text-garden-ink-soft">≈ {fmtDuration(estimatedMs)}</span> (Vorlauf, Tippen, Nachlauf)</>
+                  : 'Vor- und Nachlauf filmen nur die Kamera, ohne Tippen. Stopp oder Esc startet beim Live-Tippen den Nachlauf.'}
+              </p>
               <div className="divide-y divide-garden-hairline-soft">
                 <Toggle label="Kamera" on={reel.camera} disabled={busy} onChange={(v) => update({ camera: v })} />
                 {reel.camera && (
@@ -702,7 +789,9 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
               {showTake && (
                 <video src={take.url} controls playsInline className="absolute inset-0 w-full h-full bg-black" />
               )}
-              {recording && phase === 'running' && (
+              {/* Shown over the preview only; the recording comes from the canvas */}
+              {overlay && <InstagramOverlay />}
+              {recording && phase !== 'countdown' && (
                 <span className="absolute top-3 left-3 flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/60 text-white text-[11px] font-mono">
                   <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" /> REC
                 </span>
@@ -748,7 +837,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
                 </>
               ) : busy ? (
                 <button
-                  onClick={stop}
+                  onClick={finish}
                   className="px-5 py-2 rounded-full text-white text-[14px]"
                   style={{ background: TEAL }}
                 >
@@ -775,12 +864,30 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
             <p className="text-[12px] text-garden-muted text-center max-w-[300px] min-h-[2.5em]">
               {camError || message || (showTake
                 ? 'Schau dir die Aufnahme an. Exportieren speichert sie als Video, Verwerfen löscht sie.'
+                : phase === 'pre'
+                ? `Vorlauf … ${rollLeft}${mode === 'live' ? ' – dann tippst du los.' : ''}`
+                : phase === 'post'
+                ? `Nachlauf … ${rollLeft}`
                 : busy
-                ? (mode === 'live' ? 'Tipp einfach los. Esc oder Stopp beendet die Aufnahme.' : 'Esc oder Stopp bricht ab.')
+                ? (mode === 'live'
+                  ? ((reel.post_s ?? 3) > 0 ? 'Tipp einfach los. Stopp oder Esc startet den Nachlauf.' : 'Tipp einfach los. Stopp oder Esc beendet die Aufnahme.')
+                  : 'Esc oder Stopp bricht ab.')
                 : (mode === 'live'
                   ? 'Nach dem Countdown tippst du selbst. Der Tab muss dabei im Vordergrund bleiben.'
                   : 'Nach dem Countdown tippt die App deinen Text ab und stoppt am Ende von selbst.'))}
             </p>
+            <button
+              type="button"
+              onClick={toggleOverlay}
+              className="flex items-center gap-2 text-[12px] text-garden-muted hover:text-garden-ink transition-colors"
+              aria-pressed={overlay}
+            >
+              <span
+                className="w-3 h-3 rounded-[3px] border"
+                style={{ borderColor: overlay ? '#E6734E' : '#C9C2B4', background: overlay ? 'rgba(230,115,78,0.35)' : 'transparent' }}
+              />
+              Instagram-Rahmen {overlay ? 'ausblenden' : 'einblenden'}
+            </button>
           </section>
         )}
       </main>

@@ -213,6 +213,8 @@ export interface Reel {
   text_size: 's' | 'm' | 'l'
   text_px: number
   type_ms: number
+  pre_s: number
+  post_s: number
   cam_height: 's' | 'm' | 'l'
   cam_zoom: number
   cam_x: number

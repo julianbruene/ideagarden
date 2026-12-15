@@ -6,7 +6,7 @@ interface Params { params: Promise<{ id: string }> }
 const ALLOWED = [
   'number', 'place', 'date_label', 'title', 'content',
   'font', 'text_size', 'camera', 'mic', 'key_sound', 'speed', 'status', 'recorded_at',
-  'text_px', 'type_ms', 'cam_height', 'cam_zoom', 'cam_x', 'cam_y',
+  'text_px', 'type_ms', 'pre_s', 'post_s', 'cam_height', 'cam_zoom', 'cam_x', 'cam_y',
 ] as const
 
 export async function PATCH(req: Request, { params }: Params) {
