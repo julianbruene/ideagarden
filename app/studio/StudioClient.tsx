@@ -202,7 +202,8 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
     let cancelled = false
     setCamError('')
     navigator.mediaDevices
-      ?.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false })
+      // Ask for 4K: cameras that can't simply give their best; the extra pixels make zooming sharp
+      ?.getUserMedia({ video: { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 } }, audio: false })
       .then((s) => {
         if (cancelled) { s.getTracks().forEach((t) => t.stop()); return }
         camStream.current = s
@@ -493,6 +494,11 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
     e.currentTarget.style.cursor = canFrame && overCamera(e) ? 'grab' : ''
   }
 
+  // Zoom up to which every reel pixel still has its own camera pixel
+  const sharpZoom = reel && camRes
+    ? 1 / Math.max(REEL_W / camRes.w, camHeightPx(reel.cam_height ?? 'm') / camRes.h)
+    : 1
+
   const framed = !!reel && ((reel.cam_zoom ?? 1) !== 1 || (reel.cam_x ?? 0.5) !== 0.5 || (reel.cam_y ?? 0.5) !== 0.5)
 
   // ---- UI -----------------------------------------------------------------
@@ -640,13 +646,12 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
                     <div className="flex items-start justify-between gap-3">
                       <p className="text-[12px] text-garden-muted leading-snug">
                         Ausschnitt: Kamerabild in der Vorschau mit der Maus verschieben.
-                        {(reel.cam_zoom ?? 1) > 1.8 && ' Ab etwa 2× wird das Bild weicher.'}
-                        {camRes && (
+                        {camRes ? (
                           <span className="block mt-1">
-                            Deine Kamera liefert {camRes.w} × {camRes.h}
-                            {Math.min(camRes.w, camRes.h) < 1080 ? ' – für ein schärferes Bild wäre Full HD (1920 × 1080) besser.' : '.'}
+                            Deine Kamera liefert {camRes.w} × {camRes.h}. Bis etwa {sharpZoom.toFixed(1)}× bleibt das Bild voll scharf
+                            {(reel.cam_zoom ?? 1) > sharpZoom * 1.1 ? ', darüber wird es weicher.' : '.'}
                           </span>
-                        )}
+                        ) : (reel.cam_zoom ?? 1) > 1.8 && ' Ab etwa 2× wird das Bild weicher.'}
                       </p>
                       {framed && (
                         <button

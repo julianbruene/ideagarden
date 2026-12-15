@@ -7,7 +7,7 @@ export const REEL_H = 1920
 // Share of the reel the camera takes, by setting
 export const CAM_SHARES = { s: 0.3, m: 0.4, l: 0.5 } as const
 export type CamHeight = keyof typeof CAM_SHARES
-export const CAM_ZOOM_MAX = 2.5
+export const CAM_ZOOM_MAX = 3
 const PAD_X = 80
 const INK = '#4A4743'
 const TEAL = '#10454B'
