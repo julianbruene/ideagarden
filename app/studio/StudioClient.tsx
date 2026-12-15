@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Courier_Prime } from 'next/font/google'
 import NavBar from '@/components/NavBar'
 import InstagramOverlay from './InstagramOverlay'
+import { finalizeRecording } from '@/lib/reelFile'
 import Sidebar from '@/components/Sidebar'
 import type { Reel } from '@/lib/types'
 import { playKey, keySoundBus, keyAudioContext } from '@/lib/typewriter'
@@ -119,6 +120,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
   const [camError, setCamError] = useState('')
   const [camRes, setCamRes] = useState<{ w: number; h: number } | null>(null)
   const [overlay, setOverlay] = useState(false)
+  const [finishing, setFinishing] = useState(false) // rewriting the recorded file
   const [endsAt, setEndsAt] = useState<number | null>(null) // end of pre/post roll, for the on-screen count
   const [, setTickNow] = useState(0)
   const [take, setTake] = useState<{ url: string; ext: string; reelId: string; number: number } | null>(null)
@@ -326,15 +328,26 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
     const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 8_000_000 } : { videoBitsPerSecond: 8_000_000 })
     const chunks: Blob[] = []
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
-    rec.onstop = () => {
-      const blob = new Blob(chunks, { type: mime || 'video/webm' })
+    rec.onstop = async () => {
+      const raw = new Blob(chunks, { type: mime || 'video/webm' })
       stream.getTracks().forEach((t) => { if (t.kind === 'video') t.stop() })
+      // Give the file a proper header with its real length (see lib/reelFile)
+      setFinishing(true)
+      let blob = raw
+      let note = ''
+      try {
+        blob = await finalizeRecording(raw, ext)
+      } catch (err) {
+        console.warn('Could not finalize recording', err)
+        note = 'Hinweis: Die Datei konnte nicht nachbearbeitet werden. Manche Apps zeigen dann eine falsche Länge an.'
+      }
+      setFinishing(false)
       // Keep the take for review; nothing is downloaded until you export it
       setTake((old) => {
         if (old) URL.revokeObjectURL(old.url)
         return { url: URL.createObjectURL(blob), ext, reelId: r.id, number: r.number }
       })
-      setMessage('')
+      setMessage(note)
     }
     recorder.current = rec
     return true
@@ -352,7 +365,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
 
   async function start(record: boolean) {
     const r = reelRef.current
-    if (!r || busy) return
+    if (!r || busy || finishing) return
     if (mode === 'play' && !r.content.trim()) {
       setMessage('Schreib zuerst den Text, den die App abtippen soll.')
       return
@@ -847,13 +860,15 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
                 <>
                   <button
                     onClick={() => start(false)}
-                    className="px-4 py-2 rounded-full border border-garden-hairline text-[14px] text-garden-ink hover:border-garden-ink-soft transition-colors"
+                    disabled={finishing}
+                    className="px-4 py-2 rounded-full border border-garden-hairline text-[14px] text-garden-ink hover:border-garden-ink-soft transition-colors disabled:opacity-50"
                   >
                     Probelauf
                   </button>
                   <button
                     onClick={() => start(true)}
-                    className="px-5 py-2 rounded-full text-white text-[14px]"
+                    disabled={finishing}
+                    className="px-5 py-2 rounded-full text-white text-[14px] disabled:opacity-50"
                     style={{ background: TEAL }}
                   >
                     ● Aufnehmen
@@ -862,7 +877,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
               )}
             </div>
             <p className="text-[12px] text-garden-muted text-center max-w-[300px] min-h-[2.5em]">
-              {camError || message || (showTake
+              {camError || (finishing ? 'Video wird fertiggestellt …' : '') || message || (showTake
                 ? 'Schau dir die Aufnahme an. Exportieren speichert sie als Video, Verwerfen löscht sie.'
                 : phase === 'pre'
                 ? `Vorlauf … ${rollLeft}${mode === 'live' ? ' – dann tippst du los.' : ''}`
