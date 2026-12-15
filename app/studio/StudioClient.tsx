@@ -75,7 +75,7 @@ function Slider({ label, value, min, max, step, onChange, disabled, left, right,
           style={{ accentColor: TEAL }}
         />
         {right && <span className="text-[12px] text-garden-muted">{right}</span>}
-        {readout && <span className="font-mono text-[12px] text-garden-muted w-9 text-right">{readout}</span>}
+        {readout && <span className="font-mono text-[12px] text-garden-ink-soft w-10 text-right tabular-nums">{readout}</span>}
       </span>
     </label>
   )
@@ -108,6 +108,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
   const [recording, setRecording] = useState(false)
   const [message, setMessage] = useState('')
   const [camError, setCamError] = useState('')
+  const [camRes, setCamRes] = useState<{ w: number; h: number } | null>(null)
   const [take, setTake] = useState<{ url: string; ext: string; reelId: string; number: number } | null>(null)
 
   const reel = reels.find((r) => r.id === selectedId) ?? null
@@ -205,6 +206,9 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
       .then((s) => {
         if (cancelled) { s.getTracks().forEach((t) => t.stop()); return }
         camStream.current = s
+        // What the camera actually delivers (may be less than the 1080p we ask for)
+        const st = s.getVideoTracks()[0]?.getSettings()
+        if (st?.width && st?.height) setCamRes({ w: st.width, h: st.height })
         if (videoRef.current) {
           videoRef.current.srcObject = s
           void videoRef.current.play().catch(() => {})
@@ -215,6 +219,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
       cancelled = true
       camStream.current?.getTracks().forEach((t) => t.stop())
       camStream.current = null
+      setCamRes(null)
     }
   }, [wantCamera])
 
@@ -605,6 +610,8 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
                   onChange={(v) => update({ type_ms: TYPE_MS_CALM + TYPE_MS_BRISK - v })}
                   left="Ruhig"
                   right="Zügig"
+                  // 1 = calmest, 100 = briskest; easy to note down and reuse
+                  readout={String(Math.round(((TYPE_MS_CALM - (reel.type_ms ?? 78)) / (TYPE_MS_CALM - TYPE_MS_BRISK)) * 99) + 1)}
                 />
               )}
               <div className="divide-y divide-garden-hairline-soft">
@@ -634,6 +641,12 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
                       <p className="text-[12px] text-garden-muted leading-snug">
                         Ausschnitt: Kamerabild in der Vorschau mit der Maus verschieben.
                         {(reel.cam_zoom ?? 1) > 1.8 && ' Ab etwa 2× wird das Bild weicher.'}
+                        {camRes && (
+                          <span className="block mt-1">
+                            Deine Kamera liefert {camRes.w} × {camRes.h}
+                            {Math.min(camRes.w, camRes.h) < 1080 ? ' – für ein schärferes Bild wäre Full HD (1920 × 1080) besser.' : '.'}
+                          </span>
+                        )}
                       </p>
                       {framed && (
                         <button
