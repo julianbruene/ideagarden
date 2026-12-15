@@ -132,6 +132,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const liveRef = useRef<HTMLTextAreaElement>(null)
+  const stageRef = useRef<HTMLElement>(null)
   const camStream = useRef<MediaStream | null>(null)
   const reelRef = useRef<Reel | null>(reel)
   const phaseRef = useRef<Phase>('idle')
@@ -384,6 +385,8 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
     if (liveRef.current) liveRef.current.value = ''
     setRecording(record)
     setPhase('countdown')
+    // Bring the preview up to the top of the screen, close to the webcam
+    stageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     ;[3, 2, 1].forEach((n, i) => later(() => { countdown.current = n }, i * 800))
     const preMs = Math.max(0, r.pre_s ?? 2) * 1000
     later(() => {
@@ -603,7 +606,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
         </p>
       </header>
 
-      <main className="px-6 md:px-12 py-8 grid gap-8 lg:grid-cols-[170px_minmax(0,1fr)_auto] items-start">
+      <main className="px-6 md:px-12 py-8 grid gap-8 lg:grid-cols-[170px_minmax(0,1fr)] items-start">
         {/* Reel list */}
         <aside>
           <button
@@ -637,7 +640,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
 
         {/* Editor */}
         {reel ? (
-          <section className="space-y-6 min-w-0">
+          <section className="space-y-6 min-w-0 max-w-3xl">
             <label className="block">
               <span className="font-mono micro-caps text-garden-muted-soft">Überschrift (optional, fett über dem Text)</span>
               <textarea
@@ -780,10 +783,15 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
             Noch kein Reel. Leg mit „+ Neues Reel“ eins an.
           </section>
         )}
+      </main>
 
-        {/* Preview + recording */}
-        {reel && (
-          <section className="flex flex-col items-center gap-4 lg:sticky lg:top-8">
+      {/* Preview + recording: below text and settings, centred on the screen
+          (the sidebar is offset), so you read along close to the webcam */}
+      {reel && (
+          <section
+            ref={stageRef}
+            className="flex flex-col items-center gap-4 px-6 pt-2 pb-12 scroll-mt-4 md:-translate-x-[7.5rem]"
+          >
             <div
               className="relative rounded-xl overflow-hidden border border-garden-hairline bg-white shadow-sm"
               style={{ height: 'min(72vh, 700px)', aspectRatio: '9 / 16' }}
@@ -904,8 +912,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
               Instagram-Rahmen {overlay ? 'ausblenden' : 'einblenden'}
             </button>
           </section>
-        )}
-      </main>
+      )}
 
       <NavBar />
     </div>
