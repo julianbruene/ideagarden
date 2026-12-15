@@ -3,7 +3,7 @@
 // - caret measurement so the current line can stay at a fixed height
 
 let ctx: AudioContext | null = null
-let noise: AudioBuffer | null = null
+const noises = new WeakMap<BaseAudioContext, AudioBuffer>()
 
 function audio(): AudioContext | null {
   if (typeof window === 'undefined') return null
@@ -16,12 +16,14 @@ function audio(): AudioContext | null {
   return ctx
 }
 
-function noiseBuffer(ac: AudioContext) {
-  if (noise) return noise
+function noiseBuffer(ac: BaseAudioContext) {
+  const cached = noises.get(ac)
+  if (cached) return cached
   const len = Math.floor(ac.sampleRate * 0.04)
-  noise = ac.createBuffer(1, len, ac.sampleRate)
+  const noise = ac.createBuffer(1, len, ac.sampleRate)
   const d = noise.getChannelData(0)
   for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 5)
+  noises.set(ac, noise)
   return noise
 }
 
@@ -51,8 +53,11 @@ export type KeySound = 'key' | 'space' | 'back' | 'return'
 export function playKey(kind: KeySound) {
   const ac = audio()
   if (!ac) return
-  const t = ac.currentTime
+  scheduleKey(ac, out(ac), kind, ac.currentTime)
+}
 
+/** A key sound at time `t` on any context — live, or offline for a soundtrack. */
+function scheduleKey(ac: BaseAudioContext, dest: AudioNode, kind: KeySound, t: number) {
   if (kind === 'return') {
     // 1) Carriage return: a short ratcheting zip as the carriage slides back
     const zipLen = 0.22
@@ -71,7 +76,7 @@ export function playKey(kind: KeySound) {
     zf.frequency.setValueAtTime(900, t)
     zf.frequency.exponentialRampToValueAtTime(2600, t + zipLen)
     zg.gain.value = 0.22
-    zsrc.connect(zf).connect(zg).connect(out(ac))
+    zsrc.connect(zf).connect(zg).connect(dest)
     zsrc.start(t)
 
     // 2) Bell at the end of the travel: a struck metal bell has inharmonic
@@ -93,7 +98,7 @@ export function playKey(kind: KeySound) {
       g.gain.setValueAtTime(0.0001, bt)
       g.gain.exponentialRampToValueAtTime(gain, bt + 0.004)
       g.gain.exponentialRampToValueAtTime(0.0001, bt + decay)
-      o.connect(g).connect(out(ac))
+      o.connect(g).connect(dest)
       o.start(bt)
       o.stop(bt + decay + 0.05)
     }
@@ -110,8 +115,17 @@ export function playKey(kind: KeySound) {
     kind === 'space' ? 700 : kind === 'back' ? 1200 : 1700 + Math.random() * 700
   g.gain.value = kind === 'space' ? 0.5 : 0.35
   src.playbackRate.value = 0.9 + Math.random() * 0.2
-  src.connect(filter).connect(g).connect(out(ac))
+  src.connect(filter).connect(g).connect(dest)
   src.start(t)
+}
+
+export interface KeyEvent { t: number; kind: KeySound } // t in seconds from the start of a recording
+
+/** Render key sounds at exact times into an audio buffer (Studio's soundtrack). */
+export async function renderKeyTrack(events: KeyEvent[], seconds: number, sampleRate = 48000): Promise<AudioBuffer> {
+  const ac = new OfflineAudioContext(2, Math.max(1, Math.ceil(seconds * sampleRate)), sampleRate)
+  for (const e of events) if (e.t >= 0 && e.t < seconds) scheduleKey(ac, ac.destination, e.kind, e.t)
+  return ac.startRendering()
 }
 
 // Pixel offset of the caret's line top inside a textarea (mirror-div technique).

@@ -4,10 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Courier_Prime } from 'next/font/google'
 import NavBar from '@/components/NavBar'
 import InstagramOverlay from './InstagramOverlay'
-import { finalizeRecording } from '@/lib/reelFile'
+import { finalizeRecording, canAddSoundtrack } from '@/lib/reelFile'
 import Sidebar from '@/components/Sidebar'
 import type { Reel } from '@/lib/types'
-import { playKey, keySoundBus, keyAudioContext } from '@/lib/typewriter'
+import { playKey, keySoundBus, keyAudioContext, renderKeyTrack, type KeyEvent, type KeySound } from '@/lib/typewriter'
 import {
   REEL_W, REEL_H, drawReel, typingDelay, pickMimeType, headerLines,
   camHeightPx, camGeometry, CAM_ZOOM_MAX, type CamFraming, estimateTypingMs,
@@ -133,6 +133,8 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
   const videoRef = useRef<HTMLVideoElement>(null)
   const liveRef = useRef<HTMLTextAreaElement>(null)
   const stageRef = useRef<HTMLElement>(null)
+  const keyLog = useRef<KeyEvent[]>([])        // key strikes during a recording
+  const recT0 = useRef<number | null>(null)     // performance.now() when the recorder started
   const camStream = useRef<MediaStream | null>(null)
   const reelRef = useRef<Reel | null>(reel)
   const phaseRef = useRef<Phase>('idle')
@@ -298,8 +300,15 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
   }
 
   function keySound(ch: string) {
+    keyKind(ch === '\n' ? 'return' : ch === ' ' ? 'space' : 'key')
+  }
+
+  // Play a key sound, and while recording note when it was struck so the
+  // soundtrack can be rendered in sync afterwards
+  function keyKind(kind: KeySound) {
     if (!reelRef.current?.key_sound) return
-    playKey(ch === '\n' ? 'return' : ch === ' ' ? 'space' : 'key')
+    playKey(kind)
+    if (recT0.current !== null) keyLog.current.push({ t: (performance.now() - recT0.current) / 1000, kind })
   }
 
   async function prepareRecorder(r: Reel): Promise<boolean> {
@@ -309,8 +318,13 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
       return false
     }
     const stream = canvas.captureStream(30)
+    const { mime, ext } = pickMimeType()
+    // Key sounds only (no mic): leave audio out of the live recording and
+    // render the clicks afterwards, exactly on the letters (see lib/reelFile)
+    const renderSound = r.key_sound && !r.mic && ext === 'mp4' && (await canAddSoundtrack())
+    keyLog.current = []
     const ac = keyAudioContext()
-    if (ac && (r.key_sound || r.mic)) {
+    if (ac && !renderSound && (r.key_sound || r.mic)) {
       const dest = ac.createMediaStreamDestination()
       mixDest.current = dest
       if (r.key_sound) keySoundBus()?.connect(dest)
@@ -325,7 +339,6 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
       }
       dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t))
     }
-    const { mime, ext } = pickMimeType()
     const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 8_000_000 } : { videoBitsPerSecond: 8_000_000 })
     const chunks: Blob[] = []
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
@@ -334,13 +347,22 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
       stream.getTracks().forEach((t) => { if (t.kind === 'video') t.stop() })
       // Give the file a proper header with its real length (see lib/reelFile)
       setFinishing(true)
+      const events = keyLog.current.slice()
       let blob = raw
       let note = ''
       try {
-        blob = await finalizeRecording(raw, ext)
+        blob = renderSound
+          ? await finalizeRecording(raw, ext, (seconds) => renderKeyTrack(events, seconds))
+          : await finalizeRecording(raw, ext)
       } catch (err) {
         console.warn('Could not finalize recording', err)
-        note = 'Hinweis: Die Datei konnte nicht nachbearbeitet werden. Manche Apps zeigen dann eine falsche Länge an.'
+        try {
+          // At least fix the length, even if the soundtrack failed
+          blob = await finalizeRecording(raw, ext)
+          note = renderSound ? 'Hinweis: Das Tippgeräusch konnte nicht hinzugefügt werden.' : ''
+        } catch {
+          note = 'Hinweis: Die Datei konnte nicht nachbearbeitet werden. Manche Apps zeigen dann eine falsche Länge an.'
+        }
       }
       setFinishing(false)
       // Keep the take for review; nothing is downloaded until you export it
@@ -392,7 +414,10 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
     later(() => {
       countdown.current = null
       // Start once the countdown is gone from the canvas, so it never lands in the video
-      if (record) requestAnimationFrame(() => requestAnimationFrame(() => recorder.current?.start(1000)))
+      if (record) requestAnimationFrame(() => requestAnimationFrame(() => {
+        recorder.current?.start(1000)
+        recT0.current = performance.now() // time zero for the key log
+      }))
       // Pre-roll: camera and empty paper, before anything is typed
       if (preMs > 0) {
         setPhase('pre')
@@ -461,6 +486,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
       rec.stop()
     }
     recorder.current = null
+    recT0.current = null
     // A live take becomes the reel's text if there was none prepared
     if (mode === 'live' && r && !r.content.trim() && typed.current.trim()) {
       update({ content: typed.current }, r.id)
@@ -832,7 +858,7 @@ export default function StudioClient({ initialReels }: { initialReels: Reel[] })
                 onKeyDown={(e) => {
                   if (phaseRef.current !== 'running' || e.metaKey || e.ctrlKey) return
                   if (e.key === 'Enter') keySound('\n')
-                  else if (e.key === 'Backspace' || e.key === 'Delete') { if (reelRef.current?.key_sound) playKey('back') }
+                  else if (e.key === 'Backspace' || e.key === 'Delete') keyKind('back')
                   else if (e.key.length === 1) keySound(e.key)
                 }}
               />
