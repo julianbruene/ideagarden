@@ -37,9 +37,38 @@ function listMigrationFiles(): string[] {
     .sort() // lexical sort matches numeric ordering for zero-padded names
 }
 
+// The direct host (db.<ref>.supabase.co) is IPv6-only. On a network without
+// IPv6 fall back to Supabase's IPv4 session pooler (same database).
+const POOLER_HOST = process.env.SUPABASE_POOLER_HOST || 'aws-1-eu-central-1.pooler.supabase.com'
+
+function poolerUrl(direct: string): string | null {
+  const u = new URL(direct)
+  const m = u.hostname.match(/^db\.([a-z0-9]+)\.supabase\.co$/)
+  if (!m) return null
+  u.hostname = POOLER_HOST
+  u.port = '5432'
+  u.username = `${u.username}.${m[1]}`
+  return u.toString()
+}
+
+async function connect(): Promise<InstanceType<typeof Client>> {
+  const direct = new Client({ connectionString: DB_URL })
+  try {
+    await direct.connect()
+    return direct
+  } catch (err) {
+    const code = (err as { code?: string }).code
+    const pooled = poolerUrl(DB_URL!)
+    if (!pooled || !['ENOTFOUND', 'ENETUNREACH', 'EHOSTUNREACH', 'ETIMEDOUT'].includes(code ?? '')) throw err
+    console.log(`  (direct connection failed with ${code}, using the IPv4 pooler)`)
+    const viaPooler = new Client({ connectionString: pooled, ssl: { rejectUnauthorized: false } })
+    await viaPooler.connect()
+    return viaPooler
+  }
+}
+
 async function main() {
-  const client = new Client({ connectionString: DB_URL })
-  await client.connect()
+  const client = await connect()
 
   try {
     // Tracking table — created if missing.

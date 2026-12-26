@@ -224,3 +224,42 @@ export interface Reel {
   created_at: string
   updated_at: string
 }
+
+// ---- Boards (moodboards) --------------------------------------------------
+
+export interface Board {
+  id: string
+  user_id: string
+  title: string
+  view_x: number
+  view_y: number
+  view_zoom: number
+  created_at: string
+  updated_at: string
+}
+
+export type BoardItemKind = 'image' | 'heading' | 'note' | 'palette' | 'divider'
+
+export interface BoardItemData {
+  src?: string        // image: public URL
+  path?: string       // image: storage path, for deleting
+  text?: string       // heading / note
+  size?: 's' | 'm' | 'l' // heading size
+  colors?: string[]   // palette: hex colours
+  vertical?: boolean  // divider orientation
+}
+
+export interface BoardItem {
+  id: string
+  board_id: string
+  user_id: string
+  kind: BoardItemKind
+  x: number
+  y: number
+  w: number
+  h: number
+  z: number
+  data: BoardItemData
+  created_at: string
+  updated_at: string
+}
