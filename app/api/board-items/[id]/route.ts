@@ -28,24 +28,14 @@ export async function DELETE(_req: Request, { params }: Params) {
 
   const { data: item } = await supabase
     .from('board_items')
-    .select('kind, data, board_id')
+    .select('board_id')
     .eq('id', id)
     .eq('user_id', user.id)
     .maybeSingle()
   if (!item) return NextResponse.json({ ok: true })
 
-  // An image's file goes with it — unless a duplicate still shows it
-  const path = (item.data as { path?: string })?.path
-  if (item.kind === 'image' && path && path.startsWith(`${user.id}/`)) {
-    const { count } = await supabase
-      .from('board_items')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', user.id)
-      .eq('data->>path', path)
-      .neq('id', id)
-    if (!count) await supabase.storage.from('node-images').remove([path])
-  }
-
+  // An image's file stays for now, so the delete can be undone; the board
+  // removes files nothing shows any more when you leave it (…/cleanup)
   const { error } = await supabase.from('board_items').delete().eq('id', id).eq('user_id', user.id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   await supabase.from('boards').update({ updated_at: new Date().toISOString() }).eq('id', item.board_id).eq('user_id', user.id)

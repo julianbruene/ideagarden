@@ -18,10 +18,14 @@ export async function POST(req: Request, { params }: Params) {
   const body = await req.json()
   if (!KINDS.includes(body.kind)) return NextResponse.json({ error: 'Bad kind' }, { status: 400 })
   const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d)
+  // The client picks the id, so an undone delete comes back as the same item
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  const id = typeof body.id === 'string' && UUID.test(body.id) ? body.id : undefined
 
   const { data, error } = await supabase
     .from('board_items')
     .insert({
+      ...(id ? { id } : {}),
       board_id: boardId,
       user_id: user.id,
       kind: body.kind,

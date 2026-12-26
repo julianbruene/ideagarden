@@ -35,10 +35,16 @@ export async function DELETE(_req: Request, { params }: Params) {
     .eq('board_id', id)
     .eq('user_id', user.id)
     .eq('kind', 'image')
-  const paths = (images ?? [])
-    .map((r) => (r.data as { path?: string })?.path)
-    .filter((p): p is string => !!p && p.startsWith(`${user.id}/`))
-  if (paths.length) await supabase.storage.from('node-images').remove(paths)
+  const paths = new Set(
+    (images ?? [])
+      .map((r) => (r.data as { path?: string })?.path)
+      .filter((p): p is string => !!p && p.startsWith(`${user.id}/`)),
+  )
+  // …plus anything left in the board's folder (deleted items not yet cleaned up)
+  const folder = `${user.id}/boards/${id}`
+  const { data: files } = await supabase.storage.from('node-images').list(folder, { limit: 1000 })
+  for (const f of files ?? []) if (f.id) paths.add(`${folder}/${f.name}`)
+  if (paths.size) await supabase.storage.from('node-images').remove([...paths])
 
   const { error } = await supabase.from('boards').delete().eq('id', id).eq('user_id', user.id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
